@@ -24,6 +24,9 @@ export function getInstallPaths(platform = process.platform, env = process.env) 
       launcher: pathApi.join(binDir, "uf0rs.cmd"),
       dataDir: pathApi.join(appData, "UF0RS AGENT"),
       manifest: pathApi.join(appData, "UF0RS AGENT", "install.json"),
+      // Older releases installed into "UF0RS AI"; their manifest stays readable until the
+      // next update rewrites it under the current name.
+      legacyManifest: pathApi.join(appData, "UF0RS AI", "install.json"),
       pathValue: env.Path || env.PATH || "",
       pathSeparator: ";",
     };
@@ -170,7 +173,7 @@ async function replaceExecutable(source, destination, platform) {
       // Windows keeps the image of a running executable locked, but renaming that image is
       // allowed. Move the running copy aside so the next start uses the fresh binary.
       const previous = `${destination}.old`;
-      await fs.rm(previous, { force: true });
+      await fs.rm(previous, { force: true }).catch(() => {});
       await fs.rename(destination, previous);
       try {
         await fs.rename(temporary, destination);
@@ -188,15 +191,27 @@ async function replaceExecutable(source, destination, platform) {
 }
 
 async function migrateLegacyInstall(paths) {
-  if (!paths.legacyBinDir) return;
+  if (!paths.legacyBinDir) return false;
   const legacyExists = await fs.stat(paths.legacyBinDir).then(() => true, () => false);
-  if (!legacyExists) return;
-  const currentExists = await fs.stat(paths.binDir).then(() => true, () => false);
-  if (currentExists) return;
-  await fs.mkdir(path.dirname(paths.binDir), { recursive: true });
-  // Best effort: a running executable may block the rename on Windows, in which case the
-  // new install directory is simply created next to the legacy one.
-  await fs.rename(paths.legacyBinDir, paths.binDir).catch(() => {});
+  if (!legacyExists) return false;
+  const currentExists = await fs.stat(paths.executable).then(() => true, () => false);
+  if (!currentExists) {
+    await fs.mkdir(path.dirname(paths.binDir), { recursive: true });
+    // Best effort: a running executable may block the rename on Windows, in which case the
+    // new install directory simply receives a copy of the legacy files.
+    const renamed = await fs
+      .rename(paths.legacyBinDir, paths.binDir)
+      .then(() => true, () => false);
+    if (renamed) return true;
+    await fs.mkdir(paths.binDir, { recursive: true });
+    const names = [path.basename(paths.executable)];
+    if (paths.launcher) names.push(path.basename(paths.launcher));
+    for (const name of names) {
+      await fs.copyFile(path.join(paths.legacyBinDir, name), path.join(paths.binDir, name)).catch(() => {});
+    }
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -218,7 +233,7 @@ export async function installApp({ binaryPath, sourceDir = sourceRoot, paths = g
   }
   const actualSource = path.resolve(binaryPath || defaultBinaryPath(sourceDir, platform));
   await fs.access(actualSource);
-  await migrateLegacyInstall(paths);
+  const migrated = await migrateLegacyInstall(paths);
   await fs.mkdir(paths.binDir, { recursive: true });
   let deferredWindowsUpdate = false;
   try {
@@ -247,7 +262,10 @@ export async function installApp({ binaryPath, sourceDir = sourceRoot, paths = g
     installedAt: new Date().toISOString(),
   };
   await fs.writeFile(paths.manifest, `${JSON.stringify(manifest, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
-  if (!skipPathUpdate) await updatePath(paths.binDir, "add", paths, platform);
+  if (!skipPathUpdate) {
+    await updatePath(paths.binDir, "add", paths, platform);
+    if (migrated && paths.legacyBinDir) await updatePath(paths.legacyBinDir, "remove", paths, platform);
+  }
   process.env.PATH = addPathEntry(process.env.PATH || "", paths.binDir, platform);
   const montage = await deployMontage(sourceDir);
   return { ...manifest, launcher: paths.launcher, pathUpdated: !skipPathUpdate, deferredWindowsUpdate, montage };
@@ -255,27 +273,48 @@ export async function installApp({ binaryPath, sourceDir = sourceRoot, paths = g
 
 /** Copies the `/montage` command, agent, skills and studio kit into the global config. */
 async function deployMontage(sourceDir) {
-  if (!sourceDir) return null;
-  try {
-    await fs.access(path.join(sourceDir, "montage", "bin", "montage.mjs"));
-  } catch {
-    return null;
+  const source = sourceDir ? path.resolve(sourceDir) : null;
+  if (source) {
+    const hasKit = await fs
+      .access(path.join(source, "montage", "bin", "montage.mjs"))
+      .then(() => true, () => false);
+    if (hasKit) return await installMontage({ sourceDir: source }).catch(swallowMontageFailure);
   }
+  // Binary installs carry no sources: the same kit ships as a release asset.
+  return await installMontageFromRelease().catch(swallowMontageFailure);
+}
+
+function swallowMontageFailure(error) {
+  console.warn(`Montage kit was not installed: ${error.message}`);
+  return null;
+}
+
+const montageReleaseAsset = "montage-kit.tar.gz";
+
+async function installMontageFromRelease() {
+  const downloadUrl = `https://github.com/uf0rs/wopps-agent/releases/latest/download/${montageReleaseAsset}`;
+  const response = await fetch(downloadUrl, { headers: { "User-Agent": "WOPPS-AGENT-Updater" } });
+  if (!response.ok) throw new Error(`Could not download the montage kit (${response.status}): ${downloadUrl}`);
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), `wopps-montage-${process.pid}-`));
   try {
-    return await installMontage({ sourceDir: path.resolve(sourceDir) });
-  } catch (error) {
-    console.warn(`Montage kit was not installed: ${error.message}`);
-    return null;
+    const archive = path.join(directory, montageReleaseAsset);
+    await fs.writeFile(archive, Buffer.from(await response.arrayBuffer()));
+    execFileSync("tar", ["-xzf", archive, "-C", directory], { windowsHide: true });
+    return await installMontage({ sourceDir: directory });
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true }).catch(() => {});
   }
 }
 
 async function readManifest(paths) {
-  try {
-    return JSON.parse(await fs.readFile(paths.manifest, "utf8"));
-  } catch (error) {
-    if (error.code === "ENOENT") return null;
-    throw new Error(`Could not read installation metadata: ${error.message}`);
+  for (const candidate of [paths.manifest, paths.legacyManifest].filter(Boolean)) {
+    try {
+      return JSON.parse(await fs.readFile(candidate, "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw new Error(`Could not read installation metadata: ${error.message}`);
+    }
   }
+  return null;
 }
 
 async function scheduleWindowsDelete(paths) {
@@ -400,10 +439,13 @@ async function scheduleWindowsUpdate(source, destination, removeSource = false) 
  * @param {{
  *   sourceDir?: string,
  *   paths?: ReturnType<typeof getInstallPaths>,
- *   platform?: NodeJS.Platform
+ *   platform?: NodeJS.Platform,
+ *   quiet?: boolean
  * }} [options]
+ * @returns {Promise<{ version: string } | null>}
  */
-export async function updateApp({ sourceDir, paths = getInstallPaths(), platform = process.platform } = {}) {
+export async function updateApp({ sourceDir, paths = getInstallPaths(), platform = process.platform, quiet = false } = {}) {
+  const say = quiet ? () => {} : (message) => console.log(message);
   const installed = await readManifest(paths);
   if (!installed) throw new Error("WOPPS is not installed. Run the installer first.");
   const savedSource = sourceDir || installed.sourceDir;
@@ -445,20 +487,22 @@ export async function updateApp({ sourceDir, paths = getInstallPaths(), platform
     if (!/^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(updatedVersion)) {
       throw new Error(`The updated executable returned an invalid version: ${updatedVersion}`);
     }
-    if (platform === "win32") {
-      await scheduleWindowsUpdate(binary, paths.executable, Boolean(downloadedBinary));
-    } else {
-      await replaceExecutable(binary, paths.executable, platform);
-    }
+    // On Windows the running executable keeps its image locked, so replaceExecutable renames
+    // it aside and drops the fresh binary in its place — no background copy to wait for.
+    await replaceExecutable(binary, paths.executable, platform);
     installed.version = updatedVersion;
     installed.sourceDir = source;
     installed.updatedAt = new Date().toISOString();
     await fs.writeFile(paths.manifest, `${JSON.stringify(installed, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    if (paths.legacyManifest && paths.legacyManifest !== paths.manifest) {
+      await fs.rm(paths.legacyManifest, { force: true });
+    }
     await deployMontage(source);
-    console.log(`WOPPS AGENT updated to ${updatedVersion}.`);
-    if (platform === "win32") console.log("The executable will be replaced in the background after this process exits.");
+    say(`WOPPS AGENT updated to ${updatedVersion}.`);
+    if (platform === "win32") say("The new version starts with the next launch of uf0rs.");
+    return { version: updatedVersion };
   } finally {
-    if (downloadedDirectory && platform !== "win32") await fs.rm(downloadedDirectory, { recursive: true, force: true });
+    if (downloadedDirectory) await fs.rm(downloadedDirectory, { recursive: true, force: true });
   }
 }
 

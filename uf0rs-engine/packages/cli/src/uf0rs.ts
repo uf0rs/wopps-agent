@@ -19,31 +19,69 @@ process.env.XDG_CACHE_HOME ??= home
 process.env.XDG_STATE_HOME ??= home
 process.env.UF0RS_CONFIG_DIR ??= home
 process.env.UF0RS_CLIENT ??= "WOPPS by UF0RS STUDIO"
-process.env.UF0RS_DISABLE_AUTOUPDATE ??= "1"
 
-async function ensureComputerTools() {
+const computerMcpServer = {
+  type: "local",
+  timeout: { startup: 10000, catalog: 15000, execution: 120000 },
+}
+
+function computerCommand() {
+  const script = process.argv[1]?.endsWith(".ts") ? process.argv[1] : undefined
+  return script ? [process.execPath, script, "pc-mcp-server"] : [process.execPath, "pc-mcp-server"]
+}
+
+function isComputerServer(value: unknown) {
+  if (!value || typeof value !== "object") return false
+  const server = value as { type?: unknown; command?: unknown }
+  if (server.type !== "local" || !Array.isArray(server.command)) return false
+  return server.command.every((part) => typeof part === "string")
+}
+
+/**
+ * Keeps ~/.uf0rs/uf0rs.json usable: the computer-control MCP server must stay valid — an
+ * earlier shape stored a timeout object in the legacy slot, so the engine dropped the whole
+ * server — and the advertised experimental tools stay switched on.
+ */
+async function ensureDefaults() {
   const configPath = path.join(home, "uf0rs.json")
+  let text: string
   try {
-    await fs.access(configPath)
-    return
+    text = await fs.readFile(configPath, "utf8")
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error
+    text = ""
   }
-  const script = process.argv[1]?.endsWith(".ts") ? process.argv[1] : undefined
-  const command = script
-    ? [process.execPath, script, "pc-mcp-server"]
-    : [process.execPath, "pc-mcp-server"]
-  const config = {
-    mcp: {
-      "uf0rs-computer": {
-        type: "local",
-        command,
-        timeout: { startup: 10000, catalog: 15000, execution: 120000 },
-      },
-    },
+  let config: Record<string, unknown> = {}
+  if (text.trim()) {
+    try {
+      config = JSON.parse(text) as Record<string, unknown>
+    } catch {
+      // Hand-edited JSONC stays untouched: the engine parses it, this repair only owns plain JSON.
+      return
+    }
   }
+
+  const mcp = (config.mcp && typeof config.mcp === "object" ? config.mcp : {}) as Record<string, unknown>
+  const servers = (mcp.servers && typeof mcp.servers === "object" ? mcp.servers : {}) as Record<string, unknown>
+  const repaired = !isComputerServer(servers["uf0rs-computer"])
+  if (repaired) servers["uf0rs-computer"] = { ...computerMcpServer, command: computerCommand() }
+  // The legacy top-level slot only accepts a numeric timeout, so ours never survived there.
+  const droppedLegacy = "uf0rs-computer" in mcp
+  if (droppedLegacy) delete mcp["uf0rs-computer"]
+  mcp.servers = servers
+
+  const experimental = (
+    config.experimental && typeof config.experimental === "object" ? config.experimental : {}
+  ) as Record<string, unknown>
+  const defaults = ["schedules", "artifacts", "todo"] as const
+  const missing = defaults.filter((key) => experimental[key] === undefined)
+  for (const key of missing) experimental[key] = true
+  config.mcp = mcp
+  config.experimental = experimental
+
+  if (!repaired && !droppedLegacy && missing.length === 0) return
   await fs.mkdir(home, { recursive: true })
-  await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, { encoding: "utf8", flag: "wx" })
+  await fs.writeFile(configPath, `${JSON.stringify(config, null, 2)}\n`, "utf8")
 }
 
 async function maintenance(args: string[]) {
@@ -154,7 +192,7 @@ async function main() {
   }
   if (process.argv[2] === "--resume") process.argv.splice(2, 1, "--continue")
   normalizeProjectArgument()
-  await ensureComputerTools()
+  await ensureDefaults()
   if (await migrateLegacyOpenRouterSettings(home)) {
     console.log("Imported your saved OpenRouter settings.")
   }

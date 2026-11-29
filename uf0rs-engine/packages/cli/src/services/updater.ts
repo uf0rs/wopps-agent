@@ -10,12 +10,17 @@ import { stripVTControlCharacters } from "node:util"
 import { RetainedImage } from "./retained-image"
 import { action, parseReleaseVersion, type Policy } from "./updater-action"
 import { errorMessage } from "../util/error"
+import { diagnose, updateApp } from "../../../../../src/installer.js"
 
-export const methods = ["curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"] as const
+// "release" is the standalone executable installed from GitHub Releases. Package-manager
+// methods keep their own channels; a source checkout has no method at all.
+export const methods = ["release", "curl", "npm", "pnpm", "bun", "yarn", "vp", "brew", "winget"] as const
 
 export type Method = (typeof methods)[number]
 export type RunResult = { readonly type: "available" | "installed"; readonly version: string }
 export type CheckResult = RunResult | { readonly type: "unavailable"; readonly message: string }
+
+const RELEASE_REPOSITORY = "uf0rs/wopps-agent"
 
 export class UpgradeError extends Error {
   readonly title: string
@@ -46,6 +51,7 @@ const decodeVpPackages = Schema.decodeUnknownOption(
 )
 
 const installNames: Record<Method, string> = {
+  release: "The WOPPS updater",
   curl: "The WOPPS installer",
   npm: "npm",
   pnpm: "pnpm",
@@ -211,7 +217,17 @@ const make = Effect.gen(function* () {
     )
   })
 
+  // An installed standalone executable reports its install manifest; a source checkout has none.
+  const standalone = Effect.fnUntraced(function* () {
+    const report = yield* Effect.tryPromise({
+      try: () => diagnose(),
+      catch: () => undefined,
+    })
+    return report?.installed === true
+  })
+
   const method = Effect.fnUntraced(function* () {
+    if (yield* standalone()) return "release"
     if (executable === curlBinary) return "curl"
     if (installedFormula) return "brew"
     if (installedWinget) return "winget"
@@ -246,7 +262,7 @@ const make = Effect.gen(function* () {
 
   const removalCommand = (method: Method) => {
     if (method === "winget") return ["winget", "uninstall", ...wingetArgs]
-    if (method === "curl" || method === "brew" || !installedPackage) return undefined
+    if (method === "release" || method === "curl" || method === "brew" || !installedPackage) return undefined
     const commands = {
       npm: ["npm", "uninstall", "--global", installedPackage],
       pnpm: ["pnpm", "remove", "--global", installedPackage],
@@ -358,10 +374,69 @@ const make = Effect.gen(function* () {
     return version
   })
 
+  // The standalone executable is published on GitHub Releases; there is no package
+  // manager involved, so the repository itself is the update channel.
+  const githubRelease = Effect.fnUntraced(function* () {
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetch(`https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/latest`, {
+          headers: { Accept: "application/vnd.github+json", "User-Agent": `WOPPS-AGENT-Updater/${UF0RS_VERSION}` },
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+        }),
+      catch: (cause) =>
+        new UpgradeError(
+          {
+            title: "Could not check for WOPPS updates",
+            detail: errorDetail(cause),
+            retry: "Check your network, then run uf0rs upgrade again.",
+          },
+          { cause },
+        ),
+    })
+    if (!response.ok)
+      return yield* Effect.fail(
+        new UpgradeError({
+          title: "Could not check for WOPPS updates",
+          detail: `GitHub returned HTTP ${response.status} for ${RELEASE_REPOSITORY}.`,
+          retry: "Try again in a few minutes.",
+        }),
+      )
+    const data: { tag_name?: string } = yield* Effect.tryPromise({
+      try: () => response.json(),
+      catch: (cause) =>
+        new UpgradeError(
+          {
+            title: "Could not read the WOPPS update information",
+            detail: errorDetail(cause),
+            retry: "Try again in a few minutes.",
+          },
+          { cause },
+        ),
+    })
+    const version = data.tag_name?.trim().replace(/^v/, "")
+    if (!version || !parseReleaseVersion(version))
+      return yield* Effect.fail(
+        new UpgradeError({
+          title: "Could not read the WOPPS update information",
+          detail: "The latest GitHub release has no usable version tag.",
+          retry: "Try again in a few minutes.",
+        }),
+      )
+    return version
+  })
+
   const latest = (selected?: Method) =>
-    (selected ? Effect.succeed(selected) : method()).pipe(
-      Effect.flatMap((method) =>
-        method === "winget" ? wingetVersion() : release(method).pipe(Effect.map((data) => data.version)),
+    (selected ? Effect.succeed(Option.some(selected)) : method().pipe(Effect.map(Option.fromNullable))).pipe(
+      Effect.flatMap((choice) =>
+        Option.match(choice, {
+          onNone: () => Effect.fail(new Error("Could not detect the installation method.")),
+          onSome: (method) =>
+            method === "release"
+              ? githubRelease()
+              : method === "winget"
+                ? wingetVersion()
+                : release(method).pipe(Effect.map((data) => data.version)),
+        }),
       ),
     )
 
@@ -425,6 +500,31 @@ const make = Effect.gen(function* () {
   const upgrade = Effect.fnUntraced(function* (method: Method, input: string) {
     if (!parseReleaseVersion(input)) return yield* Effect.fail(new Error(`Invalid version: ${input}`))
     const version = input.trim().replace(/^v/, "")
+    if (method === "release") {
+      // The standalone installer downloads the release asset for this platform, verifies it,
+      // and swaps the executable in place (renaming the running image on Windows).
+      const updated = yield* Effect.tryPromise({
+        try: () => updateApp({ quiet: true }),
+        catch: (cause) =>
+          new UpgradeError(
+            {
+              title: "The WOPPS updater could not install the new version",
+              detail: errorDetail(cause),
+              retry: "Check your network, then run uf0rs upgrade again.",
+            },
+            { cause },
+          ),
+      })
+      if (updated && updated.version !== version)
+        return yield* Effect.fail(
+          new UpgradeError({
+            title: "The installed WOPPS version does not match the requested one",
+            detail: `Requested ${version}, but the latest GitHub release is ${updated.version}.`,
+            retry: "Run uf0rs upgrade to install the latest release.",
+          }),
+        )
+      return
+    }
     const packageName =
       method === "winget"
         ? wingetPackage
@@ -435,7 +535,7 @@ const make = Effect.gen(function* () {
     if (installedPackage && packageName !== installedPackage && (method === "pnpm" || method === "yarn")) {
       return yield* Effect.fail(new Error(`Reinstall ${target} with ${method} to migrate from ${installedPackage}.`))
     }
-    const commands: Record<Exclude<Method, "bun" | "curl" | "brew" | "winget">, string[]> = {
+    const commands: Record<Exclude<Method, "release" | "bun" | "curl" | "brew" | "winget">, string[]> = {
       // Keep the old package: uninstalling it can unlink the replacement command.
       npm: [
         "npm",
@@ -531,12 +631,8 @@ const make = Effect.gen(function* () {
   })
 
   const inspect = Effect.fnUntraced(function* () {
-    if (UF0RS_LOCAL || ["1", "true"].includes(process.env.UF0RS_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
-      yield* Effect.logInfo("update check skipped", {
-        reason: UF0RS_LOCAL ? "local-install" : "disabled",
-        version: UF0RS_VERSION,
-        channel: UF0RS_CHANNEL,
-      })
+    if (["1", "true"].includes(process.env.UF0RS_DISABLE_AUTOUPDATE?.toLowerCase() ?? "")) {
+      yield* Effect.logInfo("update check skipped", { reason: "disabled", version: UF0RS_VERSION, channel: UF0RS_CHANNEL })
       return undefined
     }
     const policy = yield* readPolicy()
@@ -544,9 +640,18 @@ const make = Effect.gen(function* () {
       yield* Effect.logInfo("update check skipped", { reason: "policy-disabled" })
       return undefined
     }
+    const detected = yield* method()
+    if (!detected) {
+      yield* Effect.logInfo("update check skipped", {
+        reason: "source-checkout",
+        version: UF0RS_VERSION,
+        channel: UF0RS_CHANNEL,
+      })
+      return undefined
+    }
 
     const current = yield* Ref.get(installedVersion)
-    const version = yield* latest()
+    const version = yield* latest(detected)
     yield* Effect.logInfo("update check", {
       current,
       latest: version,
@@ -583,11 +688,6 @@ const make = Effect.gen(function* () {
   })
 
   const check = Effect.fn("cli.updater.check")(function* () {
-    if (UF0RS_LOCAL)
-      return {
-        type: "unavailable" as const,
-        message: "This build runs from a source checkout. Use an installed WOPPS release to check for updates.",
-      }
     const detected = yield* method()
     if (!detected)
       return {

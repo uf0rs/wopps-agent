@@ -37,6 +37,11 @@ for (const target of platforms) {
 
 await fs.copyFile(path.join(root, "install.sh"), path.join(assetRoot, "install.sh"));
 await fs.copyFile(path.join(root, "uf0rs-install.cmd"), path.join(assetRoot, "uf0rs-install.cmd"));
+
+// The `/montage` studio kit ships as an archive so binary installs can deploy it too.
+const montageArchive = path.join(assetRoot, "montage-kit.tar.gz");
+execFileSync("tar", ["-czf", montageArchive, "-C", root, "montage"], { stdio: "inherit" });
+checksums["montage-kit.tar.gz"] = createHash("sha256").update(await fs.readFile(montageArchive)).digest("hex");
 const formula = `class WoppsAi < Formula
   desc "Friendly bilingual terminal agent by uf0rs / дружелюбный ИИ-помощник для терминала"
   homepage "https://github.com/uf0rs/wopps-agent"
