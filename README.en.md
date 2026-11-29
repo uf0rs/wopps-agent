@@ -1,16 +1,34 @@
 # WOPPS
 
-[Р СѓСЃСЃРєР°СЏ РІРµСЂСЃРёСЏ](README.md)
+[Русская версия](README.md)
 
-![WOPPS cover вЂ” a terminal agent with its neon bunny mascot](docs/uf0rs-cover.svg)
+![WOPPS cover — a terminal agent with its neon bunny mascot](docs/uf0rs-cover.svg)
 
 **WOPPS** is the terminal and desktop agent from UF0RS STUDIO. It opens a selected project and provides an interactive TUI for chatting with a model, reviewing its actions, inspecting file changes, and reading command output. Dark forest theme, an ASCII bunny, a slash-command palette, and keyboard and mouse controls.
 
 Current version: **0.3.33**.
 
+Built-in montage: **`/montage`** turns a single sentence into a finished MP4 — scenes, neural voice, music, SFX, subtitles, and render. Details in [docs/MONTAGE.md](docs/MONTAGE.md).
+
+## What it does
+
+- **Code work** — read, search, edit and rewrite files, show diffs, run tests and builds, work with git and worktrees.
+- **Shell** — run commands in the user's shell with live output; dangerous operations ask for confirmation.
+- **Sessions** — several projects in parallel, resume the latest session (`--resume`), rename and move sessions, compact long histories.
+- **Plans and subagents** — plan mode before edits, delegate search and grunt work to separate sessions.
+- **Web** — fetch pages and run web searches on demand.
+- **Images** — generate pictures from a description.
+- **Skills, MCP and more** — reusable skills, MCP servers and their resources, document artifacts, reminders and schedules (`schedule_*`).
+- **Computer control** — open and close apps, read the active window, capture the desktop, send keystrokes — through the local UF0RS STUDIO MCP bridge.
+- **Video montage** — `/montage`: brief → storyboard → voice → music → MP4, see below.
+
+## Agent identity
+
+Inside a session every connected model knows exactly one thing: it is the **WOPPS agent** by UF0RS STUDIO. The system prompt carries a `# Your Identity` block that explicitly forbids naming models, providers, or other harnesses. Asked "who are you and how do you work?", the agent answers about WOPPS — not about "MiMo-V2.6-Flash from provider so-and-so".
+
 ## Installation
 
-### Windows вЂ” one file
+### Windows — one file
 
 1. Download [uf0rs-install.cmd](https://github.com/uf0rs/wopps-agent/releases/latest/download/uf0rs-install.cmd).
 2. Run it with a double click.
@@ -20,7 +38,7 @@ The script needs neither Node.js nor administrator rights: it downloads `uf0rs.e
 
 If `uf0rs.exe` already sits next to the script, the download is skipped and that file is installed.
 
-### Windows вЂ” from source
+### Windows — from source
 
 Node.js 22+ is required. From the source directory:
 
@@ -50,7 +68,7 @@ npm ci
 npm run build:cli
 ```
 
-The standalone binary is written to `dist/uf0rs.exe` on Windows or `dist/uf0rs` on Linux/macOS. Build every platform with `npm run build:cli:all`; run the installer tests with `npm test`.
+The standalone binary is written to `dist/uf0rs.exe` on Windows or `dist/uf0rs` on Linux/macOS. Build every platform with `npm run build:cli:all`; run the tests with `npm test`.
 
 ## Commands
 
@@ -65,26 +83,40 @@ uf0rs --help              Show help
 uf0rs --version           Print the version
 uf0rs install             Install the CLI for this user and update PATH
 uf0rs doctor              Diagnose the installation, PATH, and settings
-uf0rs update              Update UF0RS
-uf0rs uninstall           Uninstall UF0RS
+uf0rs update              Update WOPPS
+uf0rs uninstall           Uninstall WOPPS
 In the TUI: /language     Choose the interface language
-In the TUI: /montage      Video mode: brief в†’ scenes в†’ voice в†’ MP4
+In the TUI: /montage      Video mode: brief → scenes → voice → MP4
 ```
 
 Type `/` in the TUI to open the slash-command palette. `/auto_mod` toggles permission prompts for the current run; `/auto_mod on` and `/auto_mod off` set the mode explicitly. `/auto_mode` remains an alias. Automatic approval skips permission prompts for model actions, so enable it only when you trust the requests and selected model.
 
 ## Video: `/montage`
 
-Start a new session, run `/montage`, answer a short brief (topic, audience, length, aspect, language, mood). The agent writes `scenes.json` and runs a deterministic pipeline: edge-tts voice в†’ real `ffprobe` timing в†’ generated score and SFX в†’ sidechain mix в†’ Remotion render in parallel chunks в†’ MP4 with burned-in and sidecar subtitles. The mode only affects the current session.
+Start a new session, run `/montage`, answer a short brief (topic, audience, length, aspect, language, mood). The agent writes `scenes.json` and runs a deterministic pipeline: edge-tts voice → real `ffprobe` timing → generated score and SFX → sidechain mix → Remotion render in parallel chunks → MP4 with burned-in and sidecar subtitles. The mode only affects the current session.
+
+What the pipeline does:
+
+1. **Voice** — free edge-tts neural voice, hashed cache, `--force` re-synthesizes everything.
+2. **Timing** — `ffprobe` durations from the real mp3 files: scenes, subtitles, and music share one `timeline.json`.
+3. **Music and SFX** — an original score and 17 effects synthesized from scratch (numpy), no licenses.
+4. **Mix** — a real sidechain duck, mastered to about −14 LUFS.
+5. **Render** — Remotion: 13 scene types, 16:9 / 9:16 / 1:1 / 4:5, draft at 0.5× in minutes, final 1080p.
+6. **Acceptance** — `qa`: codecs, loudness, black frames, an `out/qa.json` report.
 
 ```text
 node "$HOME/.config/uf0rs/montage/bin/montage.mjs" doctor
 node "$HOME/.config/uf0rs/montage/bin/montage.mjs" init my-video --title "Launch" --seconds 60
+node "$HOME/.config/uf0rs/montage/bin/montage.mjs" validate my-video
 node "$HOME/.config/uf0rs/montage/bin/montage.mjs" build my-video --profile draft
 node "$HOME/.config/uf0rs/montage/bin/montage.mjs" build my-video --profile final
 ```
 
-Draft renders at 0.5Г— (crf 30) for pacing checks; final renders 1080p (crf 16) with 3 parallel segments. Every stage is content-hashed, so editing one scene does not re-voice or re-render the whole film. Full reference: [docs/MONTAGE.md](docs/MONTAGE.md).
+`validate` checks `brief.json` and `scenes.json` before a build: unknown scene types, missing fields, duplicate ids, missing screenshots, formats, and backgrounds. `--json` prints a machine-readable report and exits non-zero on errors — handy in CI and for the agent itself.
+
+Speed comes from content-hashed caching and parallel render chunks: rebuilding after editing one scene does not re-voice or fully re-render the film. Draft renders at 0.5× (crf 30) for pacing checks; final renders 1080p (crf 16) with 3 parallel segments. Full reference: [docs/MONTAGE.md](docs/MONTAGE.md).
+
+Requirements: Node.js 22+, `python` with `numpy` and `edge-tts` for voice and music (`pip install numpy edge-tts`). ffmpeg and Remotion are installed once with `montage setup` into `~/.cache/uf0rs/montage`. Remotion is free for individuals and small companies; commercial use in a company larger than 3 people requires a Remotion license.
 
 ## Projects and computer tools
 
@@ -101,6 +133,16 @@ After you connect OpenRouter, WOPPS refreshes the model list from OpenRouter's c
 Settings, state, and conversation history are stored locally under `~/.uf0rs` (Windows: `%USERPROFILE%\.uf0rs`). Prompts, file contents, and command results are sent to the selected model when needed to answer.
 
 The integrated TUI currently has English labels; Russian and French localization from the previous interface has not yet been ported.
+
+## Development
+
+```sh
+npm ci                # root package dependencies
+npm test              # installer and montage tests (node --test)
+npm run build:cli     # standalone binary into dist/
+```
+
+The engine (`uf0rs-engine`) builds and tests on Bun: run `bun install` in the engine directory, then `bun test` from `uf0rs-engine/packages/core`. Public HTTP contracts change through `bun run generate` from `packages/client`.
 
 ## Third-party code
 
