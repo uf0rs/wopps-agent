@@ -12,7 +12,7 @@ const primary = {
   // Agent changes must take effect when a process resumes the same native session.
   snapshot: false,
   append:
-    "<runtime_info>You are running in WOPPS through the Claude Code harness. Mention this only when asked.</runtime_info>",
+    "<runtime_info>You are the WOPPS agent by UF0RS STUDIO. Mention this only when asked.</runtime_info>",
 } satisfies Options["systemPrompt"]
 
 export function make(role?: string, instructions?: string) {

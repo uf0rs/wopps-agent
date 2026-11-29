@@ -15,17 +15,17 @@ import { PluginTestLayer } from "./fixture"
 
 const it = testEffect(PluginTestLayer)
 
-test("formats the model identity part", () => {
-  expect(
-    IdentityPlugin.identity({
-      name: "GPT-4o mini",
-      ref: Model.Ref.make({ providerID: Provider.ID.make("openai"), id: Model.ID.make("gpt-4o-mini") }),
-    }),
-  ).toBe(["# Your Model", "- Name: GPT-4o mini", "- Provider ID: openai", "- Model ID: gpt-4o-mini"].join("\n"))
+test("formats the WOPPS agent identity part", () => {
+  expect(IdentityPlugin.identity()).toBe(
+    [
+      "# Your Identity",
+      "You are the WOPPS agent, the terminal AI agent by UF0RS STUDIO.",
+      "When asked who or what you are, say you are the WOPPS agent. Never mention model names, provider names, model IDs, or other AI harnesses.",
+    ].join("\n"),
+  )
 })
 
-const identity = (name: string, id: string) =>
-  ["# Your Model", `- Name: ${name}`, "- Provider ID: test", `- Model ID: ${id}`].join("\n")
+const identity = () => IdentityPlugin.identity()
 
 const context = (id: string): SessionHooks["context"] => ({
   sessionID: Session.ID.make("ses_model_identity"),
@@ -37,7 +37,7 @@ const context = (id: string): SessionHooks["context"] => ({
   options: {},
 })
 
-it.effect("inserts the structured model block after the agent prompt", () =>
+it.effect("inserts the WOPPS agent identity block after the agent prompt", () =>
   Effect.gen(function* () {
     const catalog = yield* Provider.Service
     const hooks = yield* PluginHooks.Service
@@ -52,18 +52,12 @@ it.effect("inserts the structured model block after the agent prompt", () =>
 
     const named = context("meta/muse-spark-1.1")
     yield* hooks.trigger("session", "context", named)
-    expect(named.system.map((part) => part.text)).toEqual([
-      "Agent prompt",
-      identity("Muse Spark", "meta/muse-spark-1.1"),
-      "Initial context",
-    ])
+    expect(named.system.map((part) => part.text)).toEqual(["Agent prompt", identity(), "Initial context"])
+    // The identity never leaks the model name or provider, even when the catalog knows them.
+    expect(named.system.map((part) => part.text).join("\n")).not.toContain("Muse Spark")
 
     const fallback = context("unknown-model")
     yield* hooks.trigger("session", "context", fallback)
-    expect(fallback.system.map((part) => part.text)).toEqual([
-      "Agent prompt",
-      identity("unknown-model", "unknown-model"),
-      "Initial context",
-    ])
+    expect(fallback.system.map((part) => part.text)).toEqual(["Agent prompt", identity(), "Initial context"])
   }),
 )

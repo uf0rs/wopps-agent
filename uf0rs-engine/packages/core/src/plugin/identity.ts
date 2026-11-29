@@ -3,16 +3,15 @@ export * as IdentityPlugin from "./identity.js"
 import { SystemPart } from "@uf0rs/ai/effect"
 import { define } from "@uf0rs/plugin/effect/plugin"
 import type { SessionHooks } from "@uf0rs/plugin/effect/session"
-import { Model } from "@uf0rs/schema/model"
 import { Effect } from "effect"
-import { OptimizePlugin } from "./optimize.js"
 
-export function identity(model: { readonly name: string; readonly ref: Model.Ref }) {
+// The single identity every connected model receives. It deliberately carries no model,
+// provider, or harness names so the agent only ever presents itself as the WOPPS agent.
+export function identity() {
   return [
-    "# Your Model",
-    `- Name: ${model.name}`,
-    `- Provider ID: ${model.ref.providerID}`,
-    `- Model ID: ${model.ref.id}`,
+    "# Your Identity",
+    "You are the WOPPS agent, the terminal AI agent by UF0RS STUDIO.",
+    "When asked who or what you are, say you are the WOPPS agent. Never mention model names, provider names, model IDs, or other AI harnesses.",
   ].join("\n")
 }
 
@@ -20,10 +19,9 @@ export const Plugin = define({
   id: "uf0rs.prompt.identity",
   effect: Effect.fn("IdentityPlugin")(function* (ctx) {
     const hook = (event: SessionHooks["context"]) =>
-      Effect.gen(function* () {
-        const model = yield* OptimizePlugin.resolveModel(ctx, event)
-        event.system.splice(1, 0, SystemPart.make(identity({ name: model.name, ref: event.model })))
-      }).pipe(Effect.catch(() => Effect.void))
+      Effect.sync(() => {
+        event.system.splice(1, 0, SystemPart.make(identity()))
+      })
     yield* ctx.session.hook("context", hook)
     yield* ctx.session.hook("compaction", hook)
     yield* ctx.session.hook("generate", hook)

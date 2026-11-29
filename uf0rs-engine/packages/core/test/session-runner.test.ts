@@ -125,11 +125,9 @@ const testModel = (id: string, limit: ModelLimit = defaultModelLimit) => {
 }
 const model = testModel("fake-model")
 const defaultSystem = SessionSystemPrompt.make([])
-const identity = (providerID: string, id: string) =>
-  ["# Your Model", `- Name: ${id}`, `- Provider ID: ${providerID}`, `- Model ID: ${id}`].join("\n")
-const fakeIdentity = identity("fake", "fake-model")
-const replacementIdentity = identity("fake", "replacement")
-const gptIdentity = identity("openai", "gpt-5")
+const fakeIdentity = IdentityPlugin.identity()
+const replacementIdentity = IdentityPlugin.identity()
+const gptIdentity = IdentityPlugin.identity()
 const replacementModel = testModel("replacement")
 const compactModel = testModel("compact", { context: 4_000, output: 50 })
 const fullOutputModel = testModel("full-output", { context: 262_144, output: 262_144 })
@@ -5040,7 +5038,7 @@ describe("SessionRunnerLLM", () => {
       "User-Agent": App.useragent(App.make()),
       "x-uf0rs-project": Project.ID.global,
       "x-uf0rs-session": sessionID,
-      "x-uf0rs-client": "uf0rs",
+      "x-uf0rs-client": App.make().name,
     })
   })
 
