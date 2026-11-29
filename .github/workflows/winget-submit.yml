@@ -6,7 +6,7 @@ on:
       tag:
         description: Published release tag to submit
         required: true
-        default: v0.3.23
+        default: v0.3.33
         type: string
 
 permissions:

@@ -1386,7 +1386,7 @@
     },
     "highlights": {
       "anyOf": [{ "type": "boolean" }, { "type": "null" }],
-      "description": "Show the release highlights once after Uf0rsStudio updates"
+      "description": "Show the release highlights once after WOPPS updates"
     },
     "mouse": { "anyOf": [{ "type": "boolean" }, { "type": "null" }], "description": "Enable terminal mouse capture" },
     "cursor": {

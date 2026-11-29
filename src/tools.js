@@ -705,16 +705,29 @@ function isDangerous(command) {
   return /(?:\brm\b|\brmdir\b|\bdel\b|\berase\b|\bformat(?:\.com)?\s+(?:[a-z]:|\/[a-z])|\bFormat-(?:Volume|Disk)\b|\bmkfs\b|\bdiskpart\b|\bshutdown\b|\breboot\b|\bpoweroff\b|\bStop-Computer\b|\bRestart-Computer\b|\bsystemctl\s+(?:poweroff|reboot|halt)\b|\breg\s+(?:delete|add)\b|\bRemove-Item\b|\b(?:sudo|su)\b|>\s*\/dev\/|:\(\)\s*\{)/i.test(command);
 }
 
+const MAX_OUTPUT = 40_000;
+const MAX_TAIL = 8_000;
+
 function runShell(command, cwd, onOutput, shell = detectShell()) {
   return new Promise((resolve, reject) => {
     const child = spawn(shell.executable, [...shell.args, command], { cwd, windowsHide: true, env: process.env });
-    let output = "";
+    let head = "";
+    let tail = "";
     let timedOut = false;
     const append = (chunk, stderr = false) => {
       const text = chunk.toString();
-      output += text;
       onOutput({ type: "output", text, stderr });
-      if (output.length > 40_000) output = `${output.slice(0, 40_000)}\n[output truncated]`;
+      // Keep the head (the command and its first lines) and the tail, where failures
+      // usually land; the middle of a long log is the least useful part.
+      if (head.length < MAX_OUTPUT) {
+        head += text;
+        if (head.length > MAX_OUTPUT) {
+          tail = head.slice(MAX_OUTPUT);
+          head = head.slice(0, MAX_OUTPUT);
+        }
+        return;
+      }
+      tail = (tail + text).slice(-MAX_TAIL);
     };
     child.stdout.on("data", (chunk) => append(chunk));
     child.stderr.on("data", (chunk) => append(chunk, true));
@@ -728,7 +741,8 @@ function runShell(command, cwd, onOutput, shell = detectShell()) {
     });
     child.once("close", (code) => {
       clearTimeout(timer);
-      resolve(`${timedOut ? "Command timed out after 120 seconds." : `Exit code: ${code}`}\n${output || "(no output)"}`);
+      const body = tail ? `${head}\n[output truncated]\n${tail}` : head;
+      resolve(`${timedOut ? "Command timed out after 120 seconds." : `Exit code: ${code}`}\n${body || "(no output)"}`);
     });
   });
 }
