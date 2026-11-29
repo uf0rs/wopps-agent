@@ -67,7 +67,7 @@ brief.json + scenes.json
     mix.py                голос + дакинг + SFX + мастер
         │
         ▼
-   Remotion (12 типов сцен)  ── параллельные куски ──► ffmpeg concat ──► mux AAC
+   Remotion (13 типов сцен)  ── параллельные куски ──► ffmpeg concat ──► mux AAC
         │
         ▼
    out/draft.mp4 · out/final.mp4 · out/qa.json · out/poster.png
@@ -170,6 +170,7 @@ montage setup                                  поставить движок (
 montage doctor                                 диагностика окружения
 montage init <dir> [--brief file | --title …]   создать проект
 montage plan [<dir>]                           показать формат сцен
+montage validate <dir> [--json]                проверить brief/scenes до сборки
 montage build <dir> --profile draft|final      весь пайплайн
 montage status <dir>                           сцены, тайминги, файлы
 montage qa <dir>                               приёмка и отчёт

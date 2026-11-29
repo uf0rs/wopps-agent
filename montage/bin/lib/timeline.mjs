@@ -76,6 +76,9 @@ export const buildTimeline = (scenes, { fps, voice }) => {
       seconds = leadIn + total + tail;
     } else {
       seconds = Number(scene.duration ?? TYPE_DEFAULTS[scene.type]);
+      // A hand-edited scenes.json can carry "30s" or an empty string; NaN would
+      // poison every frame count downstream, so fall back to the type default.
+      if (!Number.isFinite(seconds)) seconds = TYPE_DEFAULTS[scene.type];
     }
     seconds = Math.max(seconds, TYPE_DEFAULTS[scene.type] * 0.55);
 

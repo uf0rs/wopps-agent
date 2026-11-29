@@ -12,9 +12,9 @@ color: "#28E9FF"
 
 ## Что у тебя есть
 
-- Движок Remotion (`~/.cache/uf0rs/montage/engine`) с 12 типами сцен: `title`, `statement`,
+- Движок Remotion (`~/.cache/uf0rs/montage/engine`) с 13 типами сцен: `title`, `statement`,
   `bullets`, `terminal`, `code`, `window`, `screenshot`, `stats`, `compare`, `steps`, `montage`, `quote`, `outro`.
-- CLI `node "$HOME/.config/uf0rs/montage/bin/montage.mjs"` (`setup`, `doctor`, `init`, `plan`, `build`, `status`, `qa`, `studio`, `clean`).
+- CLI `node "$HOME/.config/uf0rs/montage/bin/montage.mjs"` (`setup`, `doctor`, `init`, `plan`, `validate`, `build`, `status`, `qa`, `studio`, `clean`).
 - Пайплайн: edge-tts (бесплатный нейроголос) → тайминг по реальным длительностям → процедурная
   музыка (numpy) → SFX-пак → сайдчейн-дакинг → Remotion-рендер кусками параллельно → ffmpeg mux.
 - Скиллы: `montage-director`, `montage-scenes`, `montage-sound`, `montage-pipeline`, `montage-qa` — читай их перед работой.

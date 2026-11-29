@@ -30,7 +30,8 @@ export const fail = (message) => {
   process.exitCode = 1;
 };
 
-export const readJson = async (file) => JSON.parse(await fs.promises.readFile(file, "utf8"));
+// Tolerate a UTF-8 BOM: Windows editors (and PowerShell's UTF8) write one, and JSON.parse chokes on it.
+export const readJson = async (file) => JSON.parse((await fs.promises.readFile(file, "utf8")).replace(/^﻿/, ""));
 export const writeJson = async (file, value) => {
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
   await fs.promises.writeFile(file, `${JSON.stringify(value, null, 2)}\n`, "utf8");

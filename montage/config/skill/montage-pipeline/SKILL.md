@@ -36,6 +36,7 @@ montage/<slug>/
 ```
 montage init <dir> [--brief file | --title … --seconds … --aspect … --lang …]
 montage plan <dir>
+montage validate <dir> [--json]             проверка brief/scenes ДО сборки: типы, поля, id, ассеты
 montage build <dir> --profile draft|final [--no-voice] [--no-music] [--segments N] [--force]
 montage status <dir>
 montage qa <dir>

@@ -39,7 +39,13 @@ node "$HOME/.config/uf0rs/montage/bin/montage.mjs" plan montage/<slug>
 
 Дальше работаешь файлами: `montage/<slug>/brief.json` и `montage/<slug>/scenes.json`.
 Правила сцен, типы и примеры — в скиллах `montage-director`, `montage-scenes`, `montage-sound`.
-Сначала черновик:
+Как дописал раскадровку — прогони проверку (типы, обязательные поля, дубли id, скриншоты):
+
+```
+node "$HOME/.config/uf0rs/montage/bin/montage.mjs" validate montage/<slug>
+```
+
+Если `validate` ругается — правь сцены, а не запускай build вслепую. Сначала черновик:
 
 ```
 node "$HOME/.config/uf0rs/montage/bin/montage.mjs" build montage/<slug> --profile draft

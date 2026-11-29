@@ -218,23 +218,40 @@ const cmdSetup = async () => {
   ok("готово. Дальше: /montage в новой сессии или `montage init <папка>`");
 };
 
-const cmdDoctor = async () => {
-  log(paint("bold", "\nWOPPS Montage · диагностика\n"));
+const cmdDoctor = async (positional, flags) => {
   const media = resolveMedia();
   const cli = remotion();
+  const python = await capture(PYTHON, ["--version"], {}).catch(() => null);
+  const numpy = python ? await pythonModule("numpy") : null;
+  const edge = python ? await pythonModule("edge_tts") : null;
+  const fonts = exists(path.join(ENGINE, "public", "fonts", "Unbounded.ttf"));
+  const report = {
+    node: process.version,
+    platform: `${process.platform}/${process.arch}`,
+    engine: Boolean(cli),
+    ffmpeg: Boolean(media.ffmpeg),
+    ffprobe: Boolean(media.ffprobe),
+    python: python ? python.trim() : null,
+    numpy,
+    edgeTts: edge,
+    fonts,
+    ready: Boolean(cli) && Boolean(media.ffmpeg) && Boolean(media.ffprobe),
+  };
+  if (flags?.json) {
+    log(JSON.stringify(report, null, 2));
+    return;
+  }
+  log(paint("bold", "\nWOPPS Montage · диагностика\n"));
   const rows = [];
   rows.push(["node", process.version, process.execPath]);
-  rows.push(["платформа", `${process.platform}/${process.arch}`, `CPU ${os.cpus().length} потоков`]);
+  rows.push(["платформа", report.platform, `CPU ${os.cpus().length} потоков`]);
   rows.push(["движок", cli ? paint("green", "установлен") : paint("yellow", "нет") + " — montage setup", ENGINE]);
   rows.push(["ffmpeg", media.ffmpeg ? paint("green", "ok") : paint("red", "нет"), media.source ?? ""]);
   rows.push(["ffprobe", media.ffprobe ? paint("green", "ok") : paint("red", "нет"), ""]);
-  const python = await capture(PYTHON, ["--version"], {}).catch(() => null);
-  rows.push(["python", python ? paint("green", python.trim()) : paint("yellow", "нет"), "нужен для голоса/музыки"]);
-  const numpy = python ? await pythonModule("numpy") : null;
-  const edge = python ? await pythonModule("edge_tts") : null;
+  rows.push(["python", python ? paint("green", report.python) : paint("yellow", "нет"), "нужен для голоса/музыки"]);
   rows.push(["numpy", numpy ? paint("green", numpy) : paint("yellow", "нет"), "музыка и сведение"]);
   rows.push(["edge-tts", edge ? paint("green", edge) : paint("yellow", "нет"), "бесплатный нейроголос"]);
-  rows.push(["шрифты", exists(path.join(ENGINE, "public", "fonts", "Unbounded.ttf")) ? paint("green", "ok") : paint("yellow", "нет"), "cyrillic"]);
+  rows.push(["шрифты", fonts ? paint("green", "ok") : paint("yellow", "нет"), "cyrillic"]);
   table(rows);
   log("");
 };
@@ -345,6 +362,140 @@ const cmdPlan = async (positional) => {
   if (brief) log(paint("dim", `контекст: ${brief.title} · ${brief.aspect} · ${brief.fps} fps · ${brief.lang}`));
 };
 
+// ---------------------------------------------------------------- validate
+
+const SCENE_REQUIRED = {
+  title: ["headline"],
+  statement: ["lines"],
+  bullets: ["items"],
+  terminal: ["commands"],
+  code: ["lines"],
+  screenshot: ["screenshot"],
+  stats: ["items"],
+  compare: ["left", "right"],
+  steps: ["items"],
+  montage: ["cards"],
+  quote: ["text"],
+  outro: ["headline"],
+};
+
+const BGS = ["flat", "grid", "particles", "glow", "floor", "nebula"];
+const MOODS = ["tech", "calm", "warm"];
+
+// Dry-run the exact inputs `build` will read: brief.json, scenes.json, assets.
+// No engine, no network, no ffmpeg — safe to run before the first build or in CI.
+const cmdValidate = async (positional, flags) => {
+  const paths = projectPaths(positional[0] ?? ".");
+  const errors = [];
+  const warnings = [];
+  if (!exists(paths.dir)) {
+    fail(`нет папки ${paths.dir}`);
+    return;
+  }
+
+  let brief = null;
+  if (!exists(paths.brief)) errors.push("нет brief.json — сначала `montage init <папка>`");
+  else {
+    try {
+      brief = await readJson(paths.brief);
+    } catch (error) {
+      errors.push(`brief.json не читается: ${error.message}`);
+    }
+  }
+  if (brief) {
+    if (brief.aspect !== undefined && !ASPECTS[brief.aspect])
+      errors.push(`brief.aspect "${brief.aspect}" — нужно одно из: ${Object.keys(ASPECTS).join(", ")}`);
+    if (brief.fps !== undefined && !(Number(brief.fps) > 0)) errors.push("brief.fps должен быть > 0");
+    if (brief.voice !== undefined && typeof brief.voice !== "string") errors.push("brief.voice должен быть строкой");
+    if (brief.music?.mood !== undefined && !MOODS.includes(brief.music.mood))
+      warnings.push(`brief.music.mood "${brief.music.mood}" неизвестен (${MOODS.join(", ")}) — возьму tech`);
+    if (brief.theme !== undefined && !["dark", "light"].includes(brief.theme))
+      warnings.push(`brief.theme "${brief.theme}" не из dark|light`);
+    if (brief.voiceRate !== undefined && !/^[+-]\d+%$/.test(String(brief.voiceRate)))
+      warnings.push(`brief.voiceRate "${brief.voiceRate}" не похож на "+6%" / "-10%"`);
+  }
+
+  let scenes = null;
+  if (!exists(paths.scenes)) errors.push("нет scenes.json — сначала `montage init <папка>`");
+  else {
+    try {
+      const parsed = await readJson(paths.scenes);
+      if (!Array.isArray(parsed.scenes)) errors.push('scenes.json: ожидался массив "scenes"');
+      else scenes = parsed.scenes;
+    } catch (error) {
+      errors.push(`scenes.json не читается: ${error.message}`);
+    }
+  }
+
+  const filled = (value) => (Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && String(value).trim() !== "");
+  let estimate = null;
+  if (scenes) {
+    if (scenes.length === 0) errors.push("scenes.json: сцен нет");
+    const ids = new Set();
+    scenes.forEach((scene, index) => {
+      const label = `сцена #${index + 1}${scene?.id ? ` (${scene.id})` : ""}`;
+      if (!scene || typeof scene !== "object" || Array.isArray(scene)) {
+        errors.push(`${label}: ожидался объект`);
+        return;
+      }
+      const type = scene.type ?? "statement";
+      if (scene.id === undefined) warnings.push(`${label}: нет id — движок подставит sNN`);
+      else if (ids.has(scene.id)) errors.push(`${label}: id "${scene.id}" уже встречался`);
+      else ids.add(scene.id);
+      if (!Object.hasOwn(ENERGY, type)) {
+        errors.push(`${label}: неизвестный тип "${type}" — есть ${Object.keys(ENERGY).join(", ")}`);
+        return;
+      }
+
+      for (const field of SCENE_REQUIRED[type] ?? []) {
+        if (!filled(scene[field])) errors.push(`${label}: тип ${type} требует поле "${field}"`);
+      }
+      if (type === "window" && !filled(scene.cards) && !filled(scene.url))
+        errors.push(`${label}: тип window требует cards[] или url`);
+      if (type === "screenshot" && filled(scene.screenshot) && !exists(path.join(paths.dir, String(scene.screenshot))))
+        errors.push(`${label}: файл скриншота не найден: ${scene.screenshot}`);
+      if (scene.bg !== undefined && !BGS.includes(scene.bg))
+        warnings.push(`${label}: фон "${scene.bg}" неизвестен (${BGS.join(", ")})`);
+      if (scene.duration !== undefined && !(Number(scene.duration) > 0)) errors.push(`${label}: duration должен быть > 0 секунд`);
+      if (scene.energy !== undefined && !(Number(scene.energy) >= 0 && Number(scene.energy) <= 1))
+        warnings.push(`${label}: energy ${scene.energy} вне диапазона 0–1`);
+      if (scenesOf(scene).length === 0 && scene.duration === undefined)
+        warnings.push(`${label}: нет ни vo, ни duration — возьму стандартную длительность типа`);
+    });
+
+    // The estimate runs normalizeScenes, which throws on unknown types — those are
+    // already reported as errors above, so a project with errors gets no estimate.
+    if (scenes.length > 0 && errors.length === 0) {
+      const fps = Number(brief?.fps ?? 30);
+      estimate = buildTimeline(normalizeScenes(scenes, fps), { fps }).totalSeconds;
+      const target = Number(brief?.seconds);
+      if (target > 0 && Math.abs(estimate - target) / target > 0.35)
+        warnings.push(`оценка ~${Math.round(estimate)} с против brief.seconds=${target} — расхождение больше 35%`);
+    }
+  }
+
+  const report = {
+    dir: paths.dir,
+    ok: errors.length === 0,
+    scenes: scenes?.length ?? 0,
+    estimateSeconds: estimate,
+    errors,
+    warnings,
+  };
+  if (flags.json) {
+    log(JSON.stringify(report, null, 2));
+  } else {
+    log(paint("bold", `\nПроверка: ${relative(process.cwd(), paths.dir) || "."}`));
+    for (const message of errors) log(`${paint("red", "✗")} ${message}`);
+    for (const message of warnings) log(`${paint("yellow", "!")} ${message}`);
+    if (errors.length === 0 && warnings.length === 0)
+      ok(`${report.scenes} сцен · оценка ~${Math.round(estimate ?? 0)} с · можно montage build`);
+    else if (errors.length === 0) log(paint("dim", `\n  ошибок нет, предупреждений: ${warnings.length}`));
+    log("");
+  }
+  if (errors.length > 0) process.exitCode = 1;
+};
+
 // ---------------------------------------------------------------- build
 
 const voiceLines = (scenes) =>
@@ -400,6 +551,7 @@ const cmdBuild = async (positional, flags) => {
         out: paths.vo,
         voice,
         rate,
+        force,
         lines: lines.map((line) => ({ ...line, sha: state.voice?.lineShas?.[line.id] })),
       }),
     );
@@ -778,9 +930,10 @@ ${paint("bold", "WOPPS Montage")} — монтаж кодом из одной ф
 
 ${paint("bold", "Команды")}
   montage setup                         один раз: Remotion + ffmpeg в кэш ~/.cache/uf0rs/montage
-  montage doctor                        что установлено, чего не хватает
+  montage doctor [--json]                      что установлено, чего не хватает (--json — отчёт машиной)
   montage init <папка> [--brief file]   создать проект (brief.json + scenes.json)
   montage plan [<папка>]                показать формат сцен и bg/типы
+  montage validate <папка> [--json]     проверить brief/scenes до сборки: ошибки и предупреждения
   montage build <папка> [флаги]         весь пайплайн: голос → таймлайн → музыка → рендер → mp4
   montage status <папка>                сцены, тайминги, готовые файлы
   montage qa <папка>                    приёмка: кодеки, громкость, чёрные кадры
@@ -805,9 +958,10 @@ const main = async () => {
   const command = positional.shift() ?? "help";
   try {
     if (command === "setup") return await cmdSetup();
-    if (command === "doctor") return await cmdDoctor();
+    if (command === "doctor") return await cmdDoctor(positional, flags);
     if (command === "init" || command === "new") return await cmdInit(positional, flags);
     if (command === "plan") return await cmdPlan(positional);
+    if (command === "validate" || command === "check") return await cmdValidate(positional, flags);
     if (command === "build" || command === "render") return await cmdBuild(positional, flags);
     if (command === "qa") return await cmdQa(positional, flags);
     if (command === "status") return await cmdStatus(positional);

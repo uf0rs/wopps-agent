@@ -5,7 +5,7 @@
  */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { installMontage, montageConfigDirs } from "../src/montage.js";
+import { installMontage } from "../src/montage.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
