@@ -220,7 +220,7 @@ it.effect("generates a title from the sole user message and renames the session"
       "User-Agent": App.useragent(App.make()),
       "x-uf0rs-project": Project.ID.global,
       "x-uf0rs-session": sessionID,
-      "x-uf0rs-client": "uf0rs",
+      "x-uf0rs-client": App.make().name,
     })
     expect(requests[0]?.promptCacheKey).toBe(sessionID)
     expect(requests[0]?.tools).toEqual([])

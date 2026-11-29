@@ -715,7 +715,7 @@ it.effect("manual compaction summarizes short context instead of no-op", () =>
       "User-Agent": App.useragent(App.make()),
       "x-uf0rs-project": Project.ID.global,
       "x-uf0rs-session": parentID,
-      "x-uf0rs-client": "uf0rs",
+      "x-uf0rs-client": App.make().name,
     })
     expect(requests[0]?.generation).toEqual(GenerationOptions.make({ maxTokens: 30_000 }))
     expect(JSON.stringify(requests[0]?.messages)).toContain("Manual compaction should include this short conversation.")

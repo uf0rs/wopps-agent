@@ -37,7 +37,10 @@ describe("ZenmuxPlugin", () => {
       })
       yield* addPlugin()
       const result = required(yield* catalog.get(Provider.ID.make("zenmux")))
-      expect(result.headers).toEqual({ "HTTP-Referer": "https://wopps.ai/", "X-Title": "uf0rs" })
+      expect(result.headers).toEqual({
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
+      })
       expect(Object.keys(required(result.headers)).sort()).toEqual(["HTTP-Referer", "X-Title"])
     }),
   )
@@ -56,8 +59,8 @@ describe("ZenmuxPlugin", () => {
 
       expect(required(yield* catalog.get(Provider.ID.make("zenmux"))).headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
       })
     }),
   )

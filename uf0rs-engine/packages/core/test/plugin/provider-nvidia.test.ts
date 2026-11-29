@@ -35,9 +35,9 @@ describe("NvidiaPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(Provider.ID.make("nvidia")))?.headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
-        "X-BILLING-INVOKE-ORIGIN": "WOPPS",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
+        "X-BILLING-INVOKE-ORIGIN": "UF0RS AGENT",
       })
       expect((yield* catalog.get(Provider.ID.openrouter))?.headers).toBeUndefined()
     }),
@@ -55,9 +55,9 @@ describe("NvidiaPlugin", () => {
       yield* addPlugin()
 
       expect((yield* catalog.get(Provider.ID.make("nvidia")))?.headers).toEqual({
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
-        "X-BILLING-INVOKE-ORIGIN": "WOPPS",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
+        "X-BILLING-INVOKE-ORIGIN": "UF0RS AGENT",
       })
     }),
   )
@@ -75,8 +75,8 @@ describe("NvidiaPlugin", () => {
       yield* addPlugin()
 
       expect((yield* catalog.get(Provider.ID.make("nvidia")))?.headers).toEqual({
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
         "X-BILLING-INVOKE-ORIGIN": "CustomOrigin",
       })
     }),

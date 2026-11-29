@@ -35,8 +35,8 @@ describe("KiloPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
       })
       expect((yield* catalog.get(Provider.ID.openrouter))?.headers).toBeUndefined()
     }),
@@ -54,8 +54,8 @@ describe("KiloPlugin", () => {
       yield* addPlugin()
 
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).toEqual({
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
       })
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).not.toHaveProperty("http-referer")
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).not.toHaveProperty("x-title")
@@ -79,8 +79,8 @@ describe("KiloPlugin", () => {
 
       expect((yield* catalog.get(Provider.ID.make("kilo")))?.headers).toBeUndefined()
       expect((yield* catalog.get(Provider.ID.make("custom-kilo")))?.headers).toEqual({
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
       })
     }),
   )

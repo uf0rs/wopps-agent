@@ -52,7 +52,7 @@ describe("OpenRouterPlugin", () => {
       const fetchStarted = new Promise<void>((resolve) => {
         markFetchStarted = resolve
       })
-      globalThis.fetch = async () => {
+      globalThis.fetch = Object.assign(async () => {
         markFetchStarted()
         return Response.json({
           data: [
@@ -64,7 +64,7 @@ describe("OpenRouterPlugin", () => {
             },
           ],
         })
-      }
+      }, { preconnect: () => {} })
 
       try {
         yield* catalog.transform((catalog) => {

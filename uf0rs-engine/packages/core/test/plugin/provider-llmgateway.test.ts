@@ -41,8 +41,8 @@ describe("LLMGatewayPlugin", () => {
       yield* addPlugin()
       expect((yield* catalog.get(Provider.ID.make("llmgateway")))?.headers).toEqual({
         Existing: "value",
-        "HTTP-Referer": "https://wopps.ai/",
-        "X-Title": "uf0rs",
+        "HTTP-Referer": "https://github.com/uf0rs/wopps-agent/",
+        "X-Title": "UF0RS AGENT",
         "X-Source": "uf0rs",
       })
       expect((yield* catalog.get(Provider.ID.openrouter))?.headers).toBeUndefined()
