@@ -2,7 +2,7 @@
 
 [Русская версия](README.md)
 
-![WOPPS cover — a terminal agent with its neon bunny mascot](docs/uf0rs-cover.svg)
+![WOPPS cover — the agent's terminal window over a black-and-white cherry blossom wallpaper](docs/uf0rs-cover.png)
 
 **WOPPS** is the terminal and desktop agent from UF0RS STUDIO. It opens a selected project and provides an interactive TUI for chatting with a model, reviewing its actions, inspecting file changes, and reading command output. Dark forest theme, an ASCII bunny, a slash-command palette, and keyboard and mouse controls.
 

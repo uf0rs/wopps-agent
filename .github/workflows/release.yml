@@ -98,6 +98,9 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # Full history so release notes can diff against the previous tag.
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -115,10 +118,13 @@ jobs:
           path: dist/releases
           merge-multiple: true
 
-      - name: Prepare release downloads and package manifests
+      - name: Prepare release downloads
         run: |
           node -e "if (process.env.GITHUB_REF_NAME !== 'v' + require('./package.json').version) process.exit(1)"
           npm run prepare:release
+
+      - name: Write release notes
+        run: node scripts/release-notes.js "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/release-notes.md"
 
       - name: Publish GitHub release
         env:
@@ -134,41 +140,40 @@ jobs:
             dist/release-assets/install.sh \
             dist/release-assets/uf0rs-install.cmd \
             dist/release-assets/montage-kit.tar.gz \
-            dist/release-assets/wopps-agent.rb \
             dist/release-assets/checksums.txt \
-            dist/release-assets/winget/*.yaml \
-            --title "WOPPS AGENT от uf0rs / WOPPS AGENT by uf0rs ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+            --title "WOPPS Agent ${GITHUB_REF_NAME#v}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md"
 
   winget:
     needs: release
     if: ${{ vars.WINGET_ENABLED == 'true' }}
     runs-on: windows-latest
     steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install WinGetCreate
         run: winget install --id Microsoft.WingetCreate --exact --source winget --accept-source-agreements --accept-package-agreements
 
-      - name: Download WinGet manifests
+      - name: Render WinGet manifests from checksums
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\winget" | Out-Null
-          gh release download "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --pattern "UF0RS.WOPPSAGENT*.yaml" --dir "$env:RUNNER_TEMP\winget"
-          $manifestDirectory = "$env:RUNNER_TEMP\winget"
-          $schemaTypes = @{
-            "UF0RS.WOPPSAGENT.yaml" = "version"
-            "UF0RS.WOPPSAGENT.installer.yaml" = "installer"
-            "UF0RS.WOPPSAGENT.locale.en-US.yaml" = "defaultLocale"
+          $manifestDirectory = Join-Path $env:RUNNER_TEMP "winget"
+          New-Item -ItemType Directory -Force -Path $manifestDirectory | Out-Null
+          gh release download "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --pattern "checksums.txt" --dir $manifestDirectory
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not download checksums.txt for $env:GITHUB_REF_NAME."
           }
-          foreach ($fileName in $schemaTypes.Keys) {
-            $manifestPath = Join-Path $manifestDirectory $fileName
-            $content = Get-Content -LiteralPath $manifestPath -Raw
-            if ($fileName -like "*.locale.*.yaml") {
-              $content = $content -replace '(?m)^ManifestType: locale$', 'ManifestType: defaultLocale'
-            }
-            $schemaUrl = "https://aka.ms/winget-manifest.$($schemaTypes[$fileName]).1.10.0.schema.json"
-            Set-Content -LiteralPath $manifestPath -Value "# yaml-language-server: `$schema=$schemaUrl`n$content" -NoNewline
+          node scripts/winget-manifests.js --version "$env:GITHUB_REF_NAME" --checksums (Join-Path $manifestDirectory "checksums.txt") --out $manifestDirectory
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not render the WinGet manifests."
           }
 
       - name: Submit WinGet package update
