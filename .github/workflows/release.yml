@@ -124,7 +124,10 @@ jobs:
           npm run prepare:release
 
       - name: Write release notes
-        run: node scripts/release-notes.js "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/release-notes.md"
+        run: |
+          node scripts/release-notes.js "${GITHUB_REF_NAME}" \
+            --checksums dist/release-assets/checksums.txt \
+            --out "${RUNNER_TEMP}/release-notes.md"
 
       - name: Publish GitHub release
         env:
