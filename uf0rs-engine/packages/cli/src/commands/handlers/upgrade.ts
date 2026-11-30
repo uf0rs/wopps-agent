@@ -3,6 +3,7 @@ import { Effect, Option } from "effect"
 import { Commands } from "../commands"
 import { Runtime } from "../../framework/runtime"
 import { Updater } from "../../services/updater"
+import { compareReleases } from "../../services/updater-action"
 import { handlePromptErrors } from "../../ui/prompt"
 import { UF0RS_VERSION } from "../../version"
 import { stripVTControlCharacters } from "node:util"
@@ -24,6 +25,11 @@ export default Runtime.handler(
       const version = target.trim().replace(/^v/, "")
       if (version === UF0RS_VERSION) {
         log.warn(`WOPPS upgrade skipped: ${version} is already installed`)
+        outro("Done")
+        return
+      }
+      if (compareReleases(version, UF0RS_VERSION) < 0) {
+        log.warn(`WOPPS is up to date: installed ${UF0RS_VERSION} is newer than ${version}`)
         outro("Done")
         return
       }

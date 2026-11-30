@@ -12,6 +12,7 @@ import { getScrollAcceleration } from "../../util/scroll"
 import { INFO_PANEL_WIDTH } from "../../ui/layout"
 import * as Model from "../../util/model"
 import { Locale } from "../../util/locale"
+import { t } from "../../i18n"
 
 export function Sidebar(props: { sessionID: string; onClose?: () => void }) {
   const data = useData()
@@ -22,7 +23,7 @@ export function Sidebar(props: { sessionID: string; onClose?: () => void }) {
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))
   const model = createMemo(() => {
     const current = local.model.current()
-    return current ? Model.formatRef({ providerID: current.providerID, id: current.modelID }) : "not selected"
+    return current ? Model.formatRef({ providerID: current.providerID, id: current.modelID }) : t("not selected")
   })
   const branch = createMemo(() => {
     const value = session()
@@ -49,7 +50,7 @@ export function Sidebar(props: { sessionID: string; onClose?: () => void }) {
       >
         <box flexShrink={0} flexDirection="row" justifyContent="space-between" paddingLeft={1} paddingRight={1}>
           <text fg={theme.hue.accent[200]} attributes={TextAttributes.BOLD} selectable={false}>
-            SESSION
+            {t("SESSION")}
           </text>
           <Show when={props.onClose}>
             <text
@@ -83,15 +84,15 @@ export function Sidebar(props: { sessionID: string; onClose?: () => void }) {
             {withTimestampedFallback(session())}
           </title_shimmer>
           <text fg={state() === "running" ? theme.hue.interactive[200] : theme.text.muted} selectable={false}>
-            {state()}
+            {t(state())}
             <Show when={branch()}>{(value) => <span> · {value()}</span>}</Show>
           </text>
         </box>
 
         <box flexShrink={0} gap={0} paddingLeft={1} paddingRight={1} paddingTop={1}>
-          <InfoRow label="model" value={model()} />
-          <InfoRow label="agent" value={session()?.agent ?? "build"} />
-          <InfoRow label="folder" value={directory()} />
+          <InfoRow label={t("model")} value={model()} />
+          <InfoRow label={t("agent")} value={session()?.agent ?? "build"} />
+          <InfoRow label={t("folder")} value={directory()} />
         </box>
 
         <text fg={theme.border.base} marginTop={1} wrapMode="none" selectable={false}>

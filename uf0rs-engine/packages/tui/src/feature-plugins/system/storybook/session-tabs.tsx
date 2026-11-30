@@ -13,6 +13,7 @@ import {
 } from "../../../component/session-tabs"
 import { closeSessionTab, cycleSessionTab, moveSessionTab } from "../../../context/session-tabs-model"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 import { DialogPrompt } from "../../../ui/dialog-prompt"
 import { useDialog } from "../../../ui/dialog"
 import { DialogSelect } from "../../../ui/dialog-select"
@@ -75,7 +76,9 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
   const setItems = (next: { sessionID: string; title?: string }[]) =>
     setTabStore("items", reconcile(next, { key: "sessionID" }))
   const [active, setActive] = createSignal<string | undefined>("fixture-1")
-  const [lastEvent, setLastEvent] = createSignal("idle / working / question / permission / complete / error")
+  const [lastEvent, setLastEvent] = createSignal(
+    t("idle / working / question / permission / complete / error"),
+  )
   const [statuses, setStatuses] = createSignal<Record<string, FixtureStatus>>(FIXTURE_STATUSES)
   const [orientation, setOrientation] = createSignal<"horizontal" | "vertical">("vertical")
   const [width, setWidth] = createSignal(SESSION_SIDEBAR_WIDTH)
@@ -114,7 +117,9 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       if (!failed && fixture && tabs()[index]?.title === undefined) setTabStore("items", index, "title", fixture.title)
     })
     setLastEvent(
-      `tab ${number(sessionID)} ${failed ? "failed" : "completed"}${unread ? " (unread)" : " while selected"}`,
+      `${t("tab")} ${number(sessionID)} ${
+        failed ? t("failed") : t("completed")
+      }${unread ? ` ${t("(unread)")}` : ` ${t("while selected")}`}`,
     )
   }
 
@@ -129,12 +134,12 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
   const addTab = () => {
     const next = FIXTURE_TABS.find((fixture) => !tabs().some((tab) => tab.sessionID === fixture.sessionID))
     if (!next) {
-      setLastEvent("all fixture tabs are open")
+      setLastEvent(t("all fixture tabs are open"))
       return
     }
     setItems([...tabs().map((tab) => ({ ...tab })), { sessionID: next.sessionID }])
     select(next.sessionID)
-    setLastEvent(`tab ${number(next.sessionID)} opened untitled; run it to earn its title`)
+    setLastEvent(`${t("tab")} ${number(next.sessionID)} ${t("opened untitled; run it to earn its title")}`)
   }
 
   const controller = {
@@ -144,7 +149,7 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
     search() {
       dialog.replace(() => (
         <DialogSelect
-          title="Sessions (fixture)"
+          title={t("Sessions (fixture)")}
           current={active()}
           options={FIXTURE_TABS.map((tab) => ({ title: tab.title, value: tab.sessionID, description: tab.project }))}
           onSelect={(option) => {
@@ -167,7 +172,7 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
     rename(sessionID: string) {
       dialog.replace(() => (
         <DialogPrompt
-          title="Rename fixture tab"
+          title={t("Rename fixture tab")}
           value={tabs().find((tab) => tab.sessionID === sessionID)?.title}
           onConfirm={(title) => {
             if (!title.trim()) return
@@ -219,7 +224,7 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       delete next[sessionID]
       return next
     })
-    setLastEvent(`tab ${number(sessionID)} running`)
+    setLastEvent(`${t("tab")} ${number(sessionID)} ${t("running")}`)
   }
   const prompt = (sessionID: string) => {
     const wasBusy = controller.status(sessionID).busy
@@ -235,7 +240,9 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
         },
       }
     })
-    setLastEvent(`prompt sent to tab ${number(sessionID)}${wasBusy ? " while running" : ""}`)
+    setLastEvent(
+      `${t("prompt sent to tab")} ${number(sessionID)}${wasBusy ? ` ${t("while running")}` : ""}`,
+    )
   }
   const randomInactiveTab = () => {
     const candidates = tabs().filter((tab) => {
@@ -258,7 +265,7 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
   // sessions; the tail line tracks the live status of the current run.
   const transcript = () => {
     const current = active()
-    if (!current) return [{ text: "no session selected", color: theme.text.muted }]
+    if (!current) return [{ text: t("no session selected"), color: theme.text.muted }]
     const index = Math.max(
       0,
       FIXTURE_TABS.findIndex((fixture) => fixture.sessionID === current),
@@ -272,30 +279,30 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       { text: "", color: theme.text.base },
     ]
     if (!status.busy && !status.attention && outcome === undefined) {
-      lines.push({ text: "no activity yet — press s to run this session", color: theme.text.muted })
+      lines.push({ text: t("no activity yet — press s to run this session"), color: theme.text.muted })
       return lines
     }
     lines.push(
-      { text: "● Taking a look — reading the relevant code first.", color: theme.text.base },
+      { text: `● ${t("Taking a look — reading the relevant code first.")}`, color: theme.text.base },
       { text: "", color: theme.text.base },
-      { text: `  ✱ Read ${file}`, color: theme.text.muted },
-      { text: `  ✱ Edit ${file}`, color: theme.text.muted },
-      { text: `  ✱ Bash bun run test`, color: theme.text.muted },
+      { text: `  ✱ ${t("Read")} ${file}`, color: theme.text.muted },
+      { text: `  ✱ ${t("Edit")} ${file}`, color: theme.text.muted },
+      { text: `  ✱ ${t("Bash bun run test")}`, color: theme.text.muted },
       { text: "", color: theme.text.base },
     )
     if (status.attention === "question")
-      lines.push({ text: "? Which approach should I take?", color: theme.hue.accent[200] })
+      lines.push({ text: `? ${t("Which approach should I take?")}`, color: theme.hue.accent[200] })
     else if (status.attention === "permission")
-      lines.push({ text: "! Waiting for permission to run the command", color: theme.hue.accent[200] })
-    else if (status.busy) lines.push({ text: "● Working…", color: theme.hue.interactive[200] })
+      lines.push({ text: `! ${t("Waiting for permission to run the command")}`, color: theme.hue.accent[200] })
+    else if (status.busy) lines.push({ text: `● ${t("Working…")}`, color: theme.hue.interactive[200] })
     else if (outcome === "failed")
       lines.push({
-        text: `✗ bun run test failed — 3 tests failing in ${file}`,
+        text: `✗ ${t("bun run test failed — 3 tests failing in")} ${file}`,
         color: theme.text.feedback.error.base,
       })
     else
       lines.push({
-        text: `✓ Done — updated ${file} and the tests pass.`,
+        text: `✓ ${t("Done — updated")} ${file} ${t("and the tests pass.")}`,
         color: theme.text.feedback.success.base,
       })
     return lines
@@ -306,9 +313,12 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
     const running = values.filter((status) => status.busy && !status.attention).length
     const waiting = values.filter((status) => status.attention).length
     const unread = values.filter((status) => status.unread !== undefined).length
-    return [`selected ${number(active() ?? "")}`, `${running} running`, `${waiting} waiting`, `${unread} unread`].join(
-      "  ·  ",
-    )
+    return [
+      `${t("selected")} ${number(active() ?? "")}`,
+      `${running} ${t("running")}`,
+      `${waiting} ${t("waiting")}`,
+      `${unread} ${t("unread")}`,
+    ].join("  ·  ")
   }
 
   const reset = (showcase = false) => {
@@ -324,24 +334,24 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       setWidth(SESSION_SIDEBAR_WIDTH)
       setIndicators("status")
     })
-    setLastEvent(showcase ? "all six states are visible" : "reset; all tabs idle")
+    setLastEvent(showcase ? t("all six states are visible") : t("reset; all tabs idle"))
   }
 
   props.context.keymap.layer(() => ({
     commands: [
       {
         bind: "escape",
-        title: "Back to storybook",
+        title: t("Back to storybook"),
         group: "Storybook",
         run() {
           props.context.ui.router.navigate({ type: "plugin", name: "storybook" })
         },
       },
-      { bind: "up,k,left,h", title: "Previous tab", group: "Storybook", run: () => cycle(-1) },
-      { bind: "down,j,right,l", title: "Next tab", group: "Storybook", run: () => cycle(1) },
+      { bind: "up,k,left,h", title: t("Previous tab"), group: "Storybook", run: () => cycle(-1) },
+      { bind: "down,j,right,l", title: t("Next tab"), group: "Storybook", run: () => cycle(1) },
       ...Array.from({ length: 10 }, (_, index) => ({
         bind: `${(index + 1) % 10},ctrl+${(index + 1) % 10}`,
-        title: `Select tab ${index + 1}`,
+        title: `${t("Select tab")} ${index + 1}`,
         group: "Storybook",
         run() {
           const tab = tabs()[index]
@@ -350,12 +360,12 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       })),
       {
         bind: "space",
-        title: "Start a random tab",
+        title: t("Start a random tab"),
         group: "Storybook",
         run() {
           const tab = randomInactiveTab()
           if (!tab) {
-            setLastEvent("every tab is busy or unread; select tabs to read them, or press r")
+            setLastEvent(t("every tab is busy or unread; select tabs to read them, or press r"))
             return
           }
           startRun(tab.sessionID)
@@ -363,12 +373,12 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       },
       {
         bind: "e",
-        title: "End a random running tab",
+        title: t("End a random running tab"),
         group: "Storybook",
         run() {
           const tab = randomRunningTab()
           if (!tab) {
-            setLastEvent("no tabs are running; press space to start one")
+            setLastEvent(t("no tabs are running; press space to start one"))
             return
           }
           finishRun(tab.sessionID)
@@ -376,7 +386,7 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       },
       {
         bind: "p",
-        title: "Prompt selected tab",
+        title: t("Prompt selected tab"),
         group: "Storybook",
         run() {
           const current = active()
@@ -388,13 +398,13 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
         // Random runs may select any eligible tab; this command guarantees the edge flash
         // and running sweep can be watched under the cursor.
         bind: "s",
-        title: "Run selected tab",
+        title: t("Run selected tab"),
         group: "Storybook",
         run() {
           const current = active()
           if (!current) return
           if (controller.status(current).busy && !controller.status(current).attention) {
-            setLastEvent(`tab ${number(current)} is already running`)
+            setLastEvent(`${t("tab")} ${number(current)} ${t("is already running")}`)
             return
           }
           startRun(current)
@@ -402,9 +412,9 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       },
       ...(
         [
-          { bind: "q", title: "Ask a question", attention: "question" },
-          { bind: "a", title: "Request permission", attention: "permission" },
-          { bind: "i", title: "Set idle", attention: false },
+          { bind: "q", title: t("Ask a question"), attention: "question" },
+          { bind: "a", title: t("Request permission"), attention: "permission" },
+          { bind: "i", title: t("Set idle"), attention: false },
         ] as const
       ).map((state) => ({
         bind: state.bind,
@@ -418,13 +428,13 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
             ...statuses,
             [current]: { ...EMPTY_SESSION_TAB_STATUS, busy: Boolean(state.attention), attention: state.attention },
           }))
-          setLastEvent(`tab ${number(current)} ${state.attention || "idle"}`)
+          setLastEvent(`${t("tab")} ${number(current)} ${state.attention || t("idle")}`)
         },
       })),
       ...(
         [
-          { bind: "f", title: "Complete selected tab", failed: false },
-          { bind: "x", title: "Fail selected tab", failed: true },
+          { bind: "f", title: t("Complete selected tab"), failed: false },
+          { bind: "x", title: t("Fail selected tab"), failed: true },
         ] as const
       ).map((state) => ({
         bind: state.bind,
@@ -440,34 +450,34 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       })),
       {
         bind: "c",
-        title: "Cycle spinner shape",
+        title: t("Cycle spinner shape"),
         group: "Storybook",
         run: () => setSpinner((value) => spinners[(spinners.indexOf(value) + 1) % spinners.length]),
       },
       {
         bind: "u",
-        title: "Cycle unread marker",
+        title: t("Cycle unread marker"),
         group: "Storybook",
         run: () => setMarker((value) => markers[(markers.indexOf(value) + 1) % markers.length]),
       },
-      { bind: "m", title: "Toggle animations", group: "Storybook", run: () => setAnimations((value) => !value) },
+      { bind: "m", title: t("Toggle animations"), group: "Storybook", run: () => setAnimations((value) => !value) },
       {
         bind: "g",
-        title: "Toggle status icons or numbers",
+        title: t("Toggle status icons or numbers"),
         group: "Storybook",
         run: () => setIndicators((value) => (value === "status" ? "numbers" : "status")),
       },
-      { bind: "t", title: "Add tab", group: "Storybook", run: addTab },
-      { bind: "d", title: "Close tab", group: "Storybook", run: () => controller.close() },
+      { bind: "t", title: t("Add tab"), group: "Storybook", run: addTab },
+      { bind: "d", title: t("Close tab"), group: "Storybook", run: () => controller.close() },
       {
         bind: "b",
-        title: "Switch minimum or default width",
+        title: t("Switch minimum or default width"),
         group: "Storybook",
         run: () => setWidth(railCompact() ? SESSION_SIDEBAR_WIDTH : SESSION_TABS_COMPACT_WIDTH),
       },
       {
         bind: "n",
-        title: "Cycle tab count",
+        title: t("Cycle tab count"),
         group: "Storybook",
         run() {
           const count = tabs().length < 6 ? 6 : tabs().length < 12 ? 12 : 3
@@ -477,14 +487,14 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       },
       {
         bind: "o",
-        title: "Toggle tab orientation",
+        title: t("Toggle tab orientation"),
         group: "Storybook",
         run() {
           setOrientation((value) => (value === "vertical" ? "horizontal" : "vertical"))
         },
       },
-      { bind: "r,shift+r", title: "Reset to idle", group: "Storybook", run: () => reset() },
-      { bind: "v", title: "Show all states", group: "Storybook", run: () => reset(true) },
+      { bind: "r,shift+r", title: t("Reset to idle"), group: "Storybook", run: () => reset() },
+      { bind: "v", title: t("Show all states"), group: "Storybook", run: () => reset(true) },
     ],
   }))
 
@@ -527,37 +537,39 @@ function SessionTabsStory(props: { context: Plugin.Context }) {
       </box>
       <StoryFooter
         context={props.context}
-        title="storybook / tabs"
+        title={t("storybook / tabs")}
         details={[
-          vertical() ? `${railCompact() ? "compact rail" : "expanded rail"} · ${resize.size()} cols` : "top strip",
+          vertical()
+            ? `${railCompact() ? t("compact rail") : t("expanded rail")} · ${resize.size()} ${t("cols")}`
+            : t("top strip"),
           spinner(),
           indicators(),
           `${TAB_UNREAD_MARKERS[marker()]} ${marker()}`,
-          animations() ? "animated" : "still",
+          animations() ? t("animated") : t("still"),
         ]}
         status={stateSummary()}
         message={lastEvent()}
         controls={[
-          { shortcut: "b", label: "min/default width" },
-          { shortcut: "n", label: "3/6/12 tabs" },
-          { shortcut: "s", label: "work" },
-          { shortcut: "space/e", label: "random work" },
-          { shortcut: "p", label: "prompt" },
-          { shortcut: "q", label: "question" },
-          { shortcut: "a", label: "permission" },
-          { shortcut: "i", label: "idle" },
-          { shortcut: "f/x", label: "complete/fail" },
-          { shortcut: "t/d", label: "add/close" },
-          { shortcut: "c", label: "spinner" },
-          { shortcut: "g", label: "status/numbers" },
-          { shortcut: "u", label: "unread marker" },
-          { shortcut: "m", label: "motion" },
-          { shortcut: "↑/↓", label: "select" },
-          { shortcut: "o", label: "layout" },
-          { shortcut: "drag edge", label: "resize / double-click reset" },
-          { shortcut: "r", label: "reset idle" },
-          { shortcut: "v", label: "all states" },
-          { shortcut: "esc", label: "back" },
+          { shortcut: "b", label: t("min/default width") },
+          { shortcut: "n", label: t("3/6/12 tabs") },
+          { shortcut: "s", label: t("work") },
+          { shortcut: "space/e", label: t("random work") },
+          { shortcut: "p", label: t("prompt") },
+          { shortcut: "q", label: t("question") },
+          { shortcut: "a", label: t("permission") },
+          { shortcut: "i", label: t("idle") },
+          { shortcut: "f/x", label: t("complete/fail") },
+          { shortcut: "t/d", label: t("add/close") },
+          { shortcut: "c", label: t("spinner") },
+          { shortcut: "g", label: t("status/numbers") },
+          { shortcut: "u", label: t("unread marker") },
+          { shortcut: "m", label: t("motion") },
+          { shortcut: "↑/↓", label: t("select") },
+          { shortcut: "o", label: t("layout") },
+          { shortcut: t("drag edge"), label: t("resize / double-click reset") },
+          { shortcut: "r", label: t("reset idle") },
+          { shortcut: "v", label: t("all states") },
+          { shortcut: "esc", label: t("back") },
         ]}
       />
     </box>

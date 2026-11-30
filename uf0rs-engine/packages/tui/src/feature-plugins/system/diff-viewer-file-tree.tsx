@@ -4,6 +4,7 @@ import { useRenderer } from "@opentui/solid"
 import { truncateFilePath } from "../../ui/file-path"
 import { stringWidth } from "../../util/string-width"
 import { useTheme } from "../../context/theme"
+import { t } from "../../i18n"
 import { tint } from "../../theme/color"
 import { createEffect, createMemo, createSignal, For, Match, Show, Switch, type JSX } from "solid-js"
 import { buildFileTree, flattenFileTree, type FileTreeItem, type FileTreeRow } from "./diff-viewer-file-tree-utils"
@@ -95,7 +96,7 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
               wrapMode="none"
               selectable={false}
             >
-              {props.source ?? "Files"}
+              {props.source ?? t("Files")}
             </text>
             <Show when={props.sourceDetail}>
               <text fg={theme.text.muted} selectable={false} flexGrow={1} minWidth={0} wrapMode="none" truncate>
@@ -105,7 +106,7 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
           </box>
           <text id="diff-review-count" fg={theme.text.muted} wrapMode="none" flexShrink={0}>
             {reviewedCount()}/{props.files.length}
-            {props.source ? "" : " reviewed"}
+            {props.source ? "" : ` ${t("reviewed")}`}
           </text>
         </box>
         <scrollbox
@@ -121,7 +122,7 @@ export function DiffViewerFileTree(props: DiffViewerFileTreeProps) {
               <text />
             </Match>
             <Match when={props.files.length === 0}>
-              <text fg={theme.text.muted}>No files</text>
+              <text fg={theme.text.muted}>{t("No files")}</text>
             </Match>
             <Match when={props.files.length > 0}>
               <box flexShrink={0} gap={list() ? 1 : 0}>

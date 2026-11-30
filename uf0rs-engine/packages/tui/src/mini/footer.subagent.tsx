@@ -8,6 +8,7 @@ import { RunEntryContent, separatorRows } from "./scrollback.writer"
 import type { FooterSubagentDetail, FooterSubagentTab } from "./types"
 import type { RunFooterTheme, RunTheme } from "./theme"
 import { stringWidth } from "../util/string-width"
+import { t } from "../i18n"
 import { footerMenuText } from "./footer.menu"
 
 export const SUBAGENT_INSPECTOR_ROWS = 14
@@ -106,9 +107,11 @@ export function RunFooterSubagentBody(props: {
     if (tab()?.status !== "running") return undefined
     return props.interrupt?.()
   })
-  const count = () => (props.total() > 1 && props.index() > 0 ? `${props.index()} of ${props.total()}` : "")
+  const count = () =>
+    props.total() > 1 && props.index() > 0 ? `${props.index()} ${t("of")} ${props.total()}` : ""
   const headerControlsWidth = () =>
-    (interruptHint() ? stringWidth(`${interruptHint()} interrupt`) + 1 : 0) + (count() ? stringWidth(count()) + 1 : 0)
+    (interruptHint() ? stringWidth(`${interruptHint()} ${t("interrupt")}`) + 1 : 0) +
+    (count() ? stringWidth(count()) + 1 : 0)
   const headerControls = () => !compact() && stringWidth(title()) + 2 + headerControlsWidth() <= width() - 4
   const titleWidth = () => Math.max(1, width() - (compact() ? 2 : 6) - (headerControls() ? headerControlsWidth() : 0))
 
@@ -195,7 +198,7 @@ export function RunFooterSubagentBody(props: {
               <Show when={interruptHint()}>
                 {(hint) => (
                   <text fg={footer().muted} wrapMode="none" flexShrink={0}>
-                    {hint()} interrupt
+                    {hint()} {t("interrupt")}
                   </text>
                 )}
               </Show>
@@ -227,7 +230,7 @@ export function RunFooterSubagentBody(props: {
             rows()
           ) : (
             <text width="100%" fg={footer().muted} wrapMode="word" flexShrink={0}>
-              No subagent activity yet
+              {t("No subagent activity yet")}
             </text>
           )}
         </box>
@@ -235,18 +238,19 @@ export function RunFooterSubagentBody(props: {
       <Show when={!headerControls()}>
         <box width="100%" flexDirection="row" flexWrap="wrap" columnGap={1} flexShrink={0}>
           <text height={1} fg={footer().actionSecondaryText} wrapMode="none" flexShrink={0} onMouseUp={props.onClose}>
-            esc back
+            {t("esc back")}
           </text>
           <Show when={interruptHint()}>
             {(hint) => (
               <text maxWidth="100%" fg={footer().actionSecondaryText} wrapMode="word" flexShrink={0}>
-                {hint()} {width() >= stringWidth(hint()) + 10 ? "interrupt" : "stop"}
+                {hint()}{" "}
+                {width() >= stringWidth(hint()) + 10 ? t("interrupt") : t("stop")}
               </text>
             )}
           </Show>
           <Show when={width() >= 56}>
             <text height={1} fg={footer().muted} wrapMode="none" flexShrink={0}>
-              pgup/pgdn scroll
+              {t("pgup/pgdn scroll")}
             </text>
             <Show when={props.total() > 1 && props.index() > 0}>
               <text
@@ -256,7 +260,7 @@ export function RunFooterSubagentBody(props: {
                 flexShrink={0}
                 onMouseUp={() => props.onCycle(1)}
               >
-                tab next {props.index()}/{props.total()}
+                {t("tab next")} {props.index()}/{props.total()}
               </text>
             </Show>
           </Show>

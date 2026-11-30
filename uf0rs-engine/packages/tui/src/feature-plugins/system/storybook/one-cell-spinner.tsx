@@ -7,6 +7,7 @@ import { useConfig } from "../../../config"
 import { entrySplashLayout } from "../../../mini/splash"
 import { stringWidth } from "../../../util/string-width"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 import type { Story } from "./index"
 import { ONE_CELL_SPINNERS } from "./one-cell-spinner.fixtures"
 
@@ -46,7 +47,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
     commands: [
       {
         bind: "escape",
-        title: solo() ? "Leave focus" : "Back to storybook",
+        title: solo() ? t("Leave focus") : t("Back to storybook"),
         group: "Storybook",
         run: () => {
           if (solo()) return setSolo(false)
@@ -55,28 +56,28 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
       },
       {
         bind: "up,k",
-        title: "Previous animation",
+        title: t("Previous animation"),
         group: "Storybook",
         run: () => setSelected((value) => (value + ONE_CELL_SPINNERS.length - 1) % ONE_CELL_SPINNERS.length),
       },
       {
         bind: "down,j",
-        title: "Next animation",
+        title: t("Next animation"),
         group: "Storybook",
         run: () => setSelected((value) => (value + 1) % ONE_CELL_SPINNERS.length),
       },
       {
         bind: "s",
-        title: "Cycle preview speed",
+        title: t("Cycle preview speed"),
         group: "Storybook",
         run: () => setSpeed((value) => (value === 0.5 ? 1 : value === 1 ? 2 : 0.5)),
       },
-      { bind: "space", title: "Pause / resume", group: "Storybook", run: () => setPaused((value) => !value) },
-      { bind: "a", title: "Toggle animations", group: "Storybook", run: () => setAnimations((value) => !value) },
-      { bind: "g", title: "Toggle intensity pulse", group: "Storybook", run: () => setGlow((value) => !value) },
+      { bind: "space", title: t("Pause / resume"), group: "Storybook", run: () => setPaused((value) => !value) },
+      { bind: "a", title: t("Toggle animations"), group: "Storybook", run: () => setAnimations((value) => !value) },
+      { bind: "g", title: t("Toggle intensity pulse"), group: "Storybook", run: () => setGlow((value) => !value) },
       {
         bind: "f",
-        title: "Focus selected animation",
+        title: t("Focus selected animation"),
         group: "Storybook",
         run: () =>
           batch(() => {
@@ -86,7 +87,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
       },
       {
         bind: "p",
-        title: "Replay animation",
+        title: t("Replay animation"),
         group: "Storybook",
         run: () =>
           batch(() => {
@@ -98,7 +99,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
         ? [
             {
               bind: "t",
-              title: "Cycle work age",
+              title: t("Cycle work age"),
               group: "Storybook",
               run: () => setAge((value) => (value === 0 ? 30_000 : value === 30_000 ? 60_000 : 0)),
             },
@@ -106,7 +107,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
         : []),
       {
         bind: "r",
-        title: "Reset comparison",
+        title: t("Reset comparison"),
         group: "Storybook",
         run: () =>
           batch(() => {
@@ -133,7 +134,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
     >
       <Show when={!solo()}>
         <text fg={theme.text.base} flexShrink={0}>
-          one-cell motion lab.
+          {t("one-cell motion lab.")}
         </text>
       </Show>
       <For each={[epoch()]}>
@@ -142,7 +143,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
             <Show when={!solo()}>
               <box flexDirection="row" height={1} flexShrink={0} paddingLeft={1}>
                 <text width={22} fg={theme.text.muted}>
-                  pattern
+                  {t("pattern")}
                 </text>
                 <For each={speeds()}>
                   {(value) => (
@@ -151,7 +152,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
                     </text>
                   )}
                 </For>
-                <text fg={theme.text.muted}>cycle @1x</text>
+                <text fg={theme.text.muted}>{t("cycle @1x")}</text>
               </box>
               <scrollbox
                 ref={scroll}
@@ -187,12 +188,12 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
                         )}
                       </For>
                       <text width={10} fg={theme.text.muted}>
-                        {item.pace ? "adaptive" : `${item.frames.length * item.interval}ms`}
+                        {item.pace ? t("adaptive") : `${item.frames.length * item.interval}ms`}
                       </text>
                       <Show when={dimensions().width >= 80}>
                         <text fg={theme.text.muted}>
                           {[...new Set(item.frames)].join(" ")}
-                          {item.levels ? "  + intensity" : ""}
+                          {item.levels ? `  ${t("+ intensity")}` : ""}
                         </text>
                       </Show>
                     </box>
@@ -227,7 +228,7 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
               >
                 <box height={1} flexDirection="row">
                   <text width={7} fg={theme.text.muted}>
-                    work
+                    {t("work")}
                   </text>
                   <OneCellSpinner
                     animation={animation()}
@@ -238,11 +239,11 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
                     glow={glow()}
                     color={theme.hue.interactive[200]}
                   />
-                  <text fg={theme.text.base}> esc stop</text>
+                  <text fg={theme.text.base}>{` ${t("esc stop")}`}</text>
                 </box>
                 <box height={1} flexDirection="row">
                   <text width={7} fg={theme.text.muted}>
-                    launch
+                    {t("launch")}
                   </text>
                   <OneCellSpinner
                     animation={animation().launch ?? animation()}
@@ -265,20 +266,23 @@ function OneCellSpinnerStory(props: { context: Plugin.Context }) {
       <Show when={!solo()}>
         <StoryFooter
           context={props.context}
-          title="motion lab."
-          details={[animations() ? (paused() ? "paused" : "playing") : "motion off", glow() ? "glow on" : "shape only"]}
-          status={animation().pace ? `start at ${age() / 1000}s | slows after 30s` : undefined}
+          title={t("motion lab.")}
+          details={[
+            animations() ? (paused() ? t("paused") : t("playing")) : t("motion off"),
+            glow() ? t("glow on") : t("shape only"),
+          ]}
+          status={animation().pace ? `${t("start at")} ${age() / 1000}s | ${t("slows after 30s")}` : undefined}
           controls={[
-            { shortcut: "j/k", label: "select" },
-            { shortcut: "s", label: "speed" },
-            { shortcut: "space", label: "pause" },
-            { shortcut: "a", label: "motion" },
-            { shortcut: "g", label: "glow" },
-            { shortcut: "f", label: "focus" },
-            { shortcut: "p", label: "replay" },
-            ...(animation().pace ? [{ shortcut: "t", label: "age 0/30/60s" }] : []),
-            { shortcut: "r", label: "reset" },
-            { shortcut: "esc", label: "back" },
+            { shortcut: "j/k", label: t("select") },
+            { shortcut: "s", label: t("speed") },
+            { shortcut: "space", label: t("pause") },
+            { shortcut: "a", label: t("motion") },
+            { shortcut: "g", label: t("glow") },
+            { shortcut: "f", label: t("focus") },
+            { shortcut: "p", label: t("replay") },
+            ...(animation().pace ? [{ shortcut: "t", label: t("age 0/30/60s") }] : []),
+            { shortcut: "r", label: t("reset") },
+            { shortcut: "esc", label: t("back") },
           ]}
         />
       </Show>

@@ -3,6 +3,7 @@ import { useTerminalDimensions } from "@opentui/solid"
 import { isShellNotFoundError, type LocationRef, type ShellInfo } from "@uf0rs/client"
 import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js"
 import stripAnsi from "strip-ansi"
+import { t } from "../i18n"
 import { useClient } from "../context/client"
 import { Keymap } from "../context/keymap"
 import { useTheme } from "../context/theme"
@@ -65,7 +66,7 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
         .catch((cause: unknown) => {
           if (disposed) return
           missing = isShellNotFoundError(cause)
-          setError(missing ? "Shell output is no longer available." : "Unable to read shell output. Retrying…")
+          setError(missing ? t("Shell output is no longer available.") : t("Unable to read shell output. Retrying…"))
         })
         .then((more) => {
           // Poll only while the viewer is open, including after exit so the final
@@ -81,21 +82,21 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
   })
 
   const status = () => {
-    if (info().status === "running") return "Running"
-    if (info().status === "timeout") return "Timed out"
-    if (info().status === "killed") return "Killed"
-    return info().exit === undefined ? "Exited" : `Exited · code ${info().exit}`
+    if (info().status === "running") return t("Running")
+    if (info().status === "timeout") return t("Timed out")
+    if (info().status === "killed") return t("Killed")
+    return info().exit === undefined ? t("Exited") : `${t("Exited")} · ${t("code")} ${info().exit}`
   }
 
   Keymap.createLayer(() => ({
     mode: "modal",
     commands: [
-      { bind: "up", title: "Scroll output up", group: "Shell", run: () => scroll?.scrollBy(-1) },
-      { bind: "down", title: "Scroll output down", group: "Shell", run: () => scroll?.scrollBy(1) },
-      { bind: "pageup", title: "Previous output page", group: "Shell", run: () => scroll?.scrollBy(-height()) },
-      { bind: "pagedown", title: "Next output page", group: "Shell", run: () => scroll?.scrollBy(height()) },
-      { bind: "home", title: "First loaded output", group: "Shell", run: () => scroll?.scrollTo(0) },
-      { bind: "end", title: "Follow shell output", group: "Shell", run: () => scroll?.scrollTo(Infinity) },
+      { bind: "up", title: t("Scroll output up"), group: "Shell", run: () => scroll?.scrollBy(-1) },
+      { bind: "down", title: t("Scroll output down"), group: "Shell", run: () => scroll?.scrollBy(1) },
+      { bind: "pageup", title: t("Previous output page"), group: "Shell", run: () => scroll?.scrollBy(-height()) },
+      { bind: "pagedown", title: t("Next output page"), group: "Shell", run: () => scroll?.scrollBy(height()) },
+      { bind: "home", title: t("First loaded output"), group: "Shell", run: () => scroll?.scrollTo(0) },
+      { bind: "end", title: t("Follow shell output"), group: "Shell", run: () => scroll?.scrollTo(Infinity) },
     ],
   }))
 
@@ -106,7 +107,7 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
           gap={dimensions().width < 60 ? 1 : 2}
           titleView={
             <text fg={theme.text.base} attributes={TextAttributes.BOLD} flexGrow={1}>
-              Shell output
+              {t("Shell output")}
             </text>
           }
         >
@@ -117,9 +118,9 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
         <DialogFooter
           actions={{
             secondary: [
-              { title: "scroll", key: "↑/↓" },
-              { title: "follow", key: "end" },
-              { title: "back", key: "esc" },
+              { title: t("scroll"), key: "↑/↓" },
+              { title: t("follow"), key: "end" },
+              { title: t("back"), key: "esc" },
             ],
           }}
         />
@@ -130,7 +131,7 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
           {props.shell.command}
         </text>
         <Show when={omitted()}>
-          <text fg={theme.text.muted}>Earlier output omitted · showing recent output</text>
+          <text fg={theme.text.muted}>{t("Earlier output omitted · showing recent output")}</text>
         </Show>
         <scrollbox
           id="shell-output-scroll"
@@ -143,8 +144,8 @@ export function DialogShellOutput(props: { shell: ShellInfo; location: LocationR
           <text fg={theme.text.base} wrapMode="word">
             {text() ||
               (output() === undefined
-                ? "Loading output…"
-                : "No captured output. Output redirected to files is not shown here.")}
+                ? t("Loading output…")
+                : t("No captured output. Output redirected to files is not shown here."))}
           </text>
         </scrollbox>
         <Show when={error()}>

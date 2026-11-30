@@ -1,5 +1,6 @@
 import { RGBA } from "@opentui/core"
 import { useTheme } from "../context/theme"
+import { t } from "../i18n"
 import { Spinner } from "./spinner"
 
 export function Reconnecting(props: { managed?: boolean }) {
@@ -28,11 +29,11 @@ export function Reconnecting(props: { managed?: boolean }) {
         paddingRight={2}
         gap={1}
       >
-        <Spinner color={theme.text.base}>{props.managed ? "Restarting service…" : "Connection lost…"}</Spinner>
+        <Spinner color={theme.text.base}>
+          {props.managed ? t("Restarting service…") : t("Connection lost…")}
+        </Spinner>
         <text fg={theme.text.muted}>
-          {props.managed
-            ? "Your session will resume automatically."
-            : "Reconnecting to the server automatically."}
+          {props.managed ? t("Your session will resume automatically.") : t("Reconnecting to the server automatically.")}
         </text>
       </box>
     </box>

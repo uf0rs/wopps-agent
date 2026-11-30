@@ -5,6 +5,7 @@ import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { SplitBorder } from "./border"
 import { TextAttributes } from "@opentui/core"
 import { errorMessage } from "../util/error"
+import { t } from "../i18n"
 export type ToastOptions = {
   title?: string
   message: string
@@ -93,7 +94,7 @@ function ToastSurface(props: {
         </Show>
         <Show when={props.pending}>
           <text fg={theme.text.muted} marginTop={1}>
-            +{props.pending} more
+            +{props.pending} {t("more")}
           </text>
         </Show>
       </box>

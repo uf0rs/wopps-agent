@@ -9,6 +9,7 @@ import { withTimestampedFallback } from "@uf0rs/util/session-title-fallback"
 import { useEvent } from "./event"
 import { useRoute } from "./route"
 import { useConfig } from "../config"
+import { t } from "../i18n"
 import { useLocation } from "./location"
 import { useStorage } from "./storage"
 import { useTuiPaths } from "./runtime"
@@ -191,7 +192,8 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
                 title: title(sessionID),
                 state: "blocked",
                 kind: session.attention,
-                message: session.attention === "permission" ? "Permission needs input" : "Input needs response",
+                message:
+                  session.attention === "permission" ? t("Permission needs input") : t("Input needs response"),
               },
             ]
           if (session.busy) return [{ id: sessionID, title: title(sessionID), state: "working" }]
@@ -213,7 +215,7 @@ export const { use: useSessionTabs, provider: SessionTabsProvider } = createSimp
           cancelledTabs.delete(sessionID)
           history = recordSessionTabHistory(history, sessionID)
           if (state().tabs.some((tab) => tab.sessionID === sessionID)) return
-          const fallback = newTab() ? NEW_SESSION_TAB_TITLE : undefined
+          const fallback = newTab() ? t(NEW_SESSION_TAB_TITLE) : undefined
           update((draft) => {
             if (cancelledTabs.has(sessionID)) return
             const tab = {

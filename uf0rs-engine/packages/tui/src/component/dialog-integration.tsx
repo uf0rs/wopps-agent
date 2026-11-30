@@ -15,6 +15,7 @@ import type {
 import { openUrl } from "@uf0rs/util/open"
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
+import { t } from "../i18n"
 import { useNewDesigns } from "../config"
 import { useClipboard } from "../context/clipboard"
 import { useData } from "../context/data"
@@ -90,7 +91,7 @@ export function credentialConnections(integration: IntegrationInfo) {
 // A count keeps several long labels from squeezing the integration name off the row.
 export function connectionSummary(integration: IntegrationInfo) {
   const connections = integration.connections
-  if (connections.length > 1) return `${connections.length} connections`
+  if (connections.length > 1) return `${connections.length} ${t("connections")}`
   const connection = connections[0]
   if (!connection) return ""
   return connection.type === "credential" ? connection.label : `$${connection.name}`
@@ -129,14 +130,14 @@ export function DialogIntegration(
     return integrations().map((integration) => {
       const methods = connectMethods(integration)
       const credentials = credentialConnections(integration)
-      let category = "Services"
-      if (integration.id in INTEGRATION_PRIORITY) category = "Popular"
+      let category = t("Services")
+      if (integration.id in INTEGRATION_PRIORITY) category = t("Popular")
       const status = integration.connections[0]?.status
       return {
         title: integration.name,
         value: integration.id,
-        description: methods.length === 0 ? "Environment only" : undefined,
-        footer: status ? "Sign in required →" : connectionSummary(integration) || undefined,
+        description: methods.length === 0 ? t("Environment only") : undefined,
+        footer: status ? t("Sign in required →") : connectionSummary(integration) || undefined,
         footerColor: status ? theme.text.feedback.warning.base : undefined,
         category,
         disabled: methods.length === 0 && credentials.length === 0,
@@ -154,16 +155,16 @@ export function DialogIntegration(
 
   return (
     <DialogSelect
-      title="Connect an integration"
+      title={t("Connect an integration")}
       options={options()}
       emptyView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No integrations available</text>
+          <text fg={theme.text.muted}>{t("No integrations available")}</text>
         </box>
       }
       noMatchView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No integrations found</text>
+          <text fg={theme.text.muted}>{t("No integrations found")}</text>
         </box>
       }
     />
@@ -204,7 +205,7 @@ function manageConnections(
           ...(methods.length
             ? [
                 {
-                  title: "Add account",
+                  title: t("Add account"),
                   value: "add",
                   onSelect: () => selectMethod(current() ?? integration, methods, location, dialog, onConnected),
                 },
@@ -216,12 +217,12 @@ function manageConnections(
               const confirming = deleting() === connection.id
               return {
                 title: confirming
-                  ? `Press ${shortcuts.get("dialog.integration.delete")} again to confirm`
+                  ? `${t("Press")} ${shortcuts.get("dialog.integration.delete")} ${t("again to confirm")}`
                   : connection.label,
                 value: connection.id,
-                footer: connection.status ? "Sign in required →" : undefined,
+                footer: connection.status ? t("Sign in required →") : undefined,
                 footerColor: connection.status ? theme.text.feedback.warning.base : undefined,
-                category: "Connected accounts",
+                category: t("Connected accounts"),
                 bg: confirming ? theme.background.action.destructive.focused : undefined,
                 fg: confirming ? theme.text.action.destructive.focused : undefined,
                 onSelect: () => {
@@ -237,14 +238,14 @@ function manageConnections(
         actions={[
           {
             command: "dialog.integration.rename",
-            title: "rename",
+            title: t("rename"),
             hidden: selected() === "add",
             disabled: (option) => !option || option.value === "add",
             onTrigger: (option) => {
               dialog.replace(() => (
                 <DialogPrompt
-                  title="Rename account"
-                  placeholder="Account name"
+                  title={t("Rename account")}
+                  placeholder={t("Account name")}
                   value={
                     credentialConnections(current() ?? integration).find((item) => item.id === option.value)?.label
                   }
@@ -262,7 +263,7 @@ function manageConnections(
           },
           {
             command: "dialog.integration.delete",
-            title: newDesigns() ? "remove account" : "delete",
+            title: newDesigns() ? t("remove account") : t("delete"),
             hidden: selected() === "add",
             disabled: (option) => !option || option.value === "add",
             onTrigger: (option) => {
@@ -273,7 +274,7 @@ function manageConnections(
                 .then(() => {
                   setDeleting(undefined)
                   if (!final) return
-                  toast.show({ variant: "success", message: `Disconnected ${integration.name}` })
+                  toast.show({ variant: "success", message: `${t("Disconnected")} ${integration.name}` })
                   dialog.clear()
                 })
                 .catch((error) => {
@@ -300,10 +301,10 @@ function selectMethod(
     const newDesigns = useNewDesigns()
     return (
       <DialogSelect
-        title={`Connect ${integration.name}`}
+        title={`${t("Connect")} ${integration.name}`}
         renderFilter={!newDesigns()}
         options={methods.map((method) => ({
-          title: method.type === "key" ? (method.label ?? "API key") : method.label,
+          title: method.type === "key" ? (method.label ?? t("API key")) : method.label,
           value: method.type === "key" ? "key" : method.id,
           onSelect: () => openMethod(integration, method, location, dialog, onConnected),
         }))}
@@ -382,7 +383,7 @@ function ExternalStarting(props: {
         dialog.clear()
       })
   })
-  return <OAuthView title={props.method.label} message="Connecting…" />
+  return <OAuthView title={props.method.label} message={t("Connecting…")} />
 }
 
 async function beginKey(
@@ -393,7 +394,7 @@ async function beginKey(
   onConnected?: OnIntegrationConnected,
 ) {
   const answer = method.form
-    ? await formAnswer(dialog, method.label ?? `Connect ${integration.name}`, method.form)
+    ? await formAnswer(dialog, method.label ?? `${t("Connect")} ${integration.name}`, method.form)
     : undefined
   if (answer === null) return
   dialog.replace(() => (
@@ -456,7 +457,7 @@ function CommandStarting(props: {
     if (!handedOff) closed = true
   })
 
-  return <CommandView title={props.method.label} output="" message="Starting command…" />
+  return <CommandView title={props.method.label} output="" message={t("Starting command…")} />
 }
 
 function CommandPending(props: {
@@ -495,7 +496,7 @@ function CommandPending(props: {
         }
         toast.show({
           variant: "error",
-          message: status.status === "failed" ? status.message : "Authentication expired",
+          message: status.status === "failed" ? status.message : t("Authentication expired"),
         })
         dialog.clear()
       })
@@ -517,7 +518,7 @@ function CommandPending(props: {
     })
   })
 
-  return <CommandView title={props.title} output={output()} message="Waiting for command to finish…" />
+  return <CommandView title={props.title} output={output()} message={t("Waiting for command to finish…")} />
 }
 
 function CommandView(props: { title: string; output: string; message: string }) {
@@ -561,8 +562,8 @@ function KeyMethod(props: {
 
   return (
     <DialogPrompt
-      title={props.method.label ?? `Connect ${props.integration.name}`}
-      placeholder="API key"
+      title={props.method.label ?? `${t("Connect")} ${props.integration.name}`}
+      placeholder={t("API key")}
       onConfirm={(key) => {
         if (!key) return
         void client.api.integration.connect
@@ -650,7 +651,7 @@ function OAuthStarting(props: {
       })
   })
 
-  return <OAuthView title={props.method.label} message="Starting authorization…" />
+  return <OAuthView title={props.method.label} message={t("Starting authorization…")} />
 }
 
 function OAuthAuto(props: {
@@ -672,7 +673,7 @@ function OAuthAuto(props: {
   const open = () => {
     openUrl(props.attempt.url).catch(() =>
       toast.show({
-        message: "Could not open the browser. Copy the URL and continue manually.",
+        message: t("Could not open the browser. Copy the URL and continue manually."),
         variant: "error",
       }),
     )
@@ -682,15 +683,15 @@ function OAuthAuto(props: {
     const value = props.attempt.instructions.match(OAUTH_CODE)?.[0] ?? props.attempt.url
     clipboard
       .write(value)
-      .then(() => toast.show({ message: "Copied to clipboard", variant: "info" }))
+      .then(() => toast.show({ message: t("Copied to clipboard"), variant: "info" }))
       .catch(toast.error)
   }
 
   Keymap.createLayer(() => ({
     mode: "modal",
     commands: [
-      { bind: newDesigns() ? "return" : "o", title: "Open authorization URL", group: "Dialog", run: open },
-      { bind: "c", title: "Copy authorization details", group: "Dialog", run: copy },
+      { bind: newDesigns() ? "return" : "o", title: t("Open authorization URL"), group: "Dialog", run: open },
+      { bind: "c", title: t("Copy authorization details"), group: "Dialog", run: copy },
     ],
   }))
 
@@ -712,7 +713,7 @@ function OAuthAuto(props: {
           void connected(props.integration, props.location, data, dialog, toast, props.onConnected)
           return
         }
-        toast.show({ variant: "error", message: status.status === "failed" ? status.message : "Authorization expired" })
+        toast.show({ variant: "error", message: status.status === "failed" ? status.message : t("Authorization expired") })
         dialog.clear()
       })
       .catch((cause) => {
@@ -738,7 +739,7 @@ function OAuthAuto(props: {
       title={props.title}
       url={props.attempt.url}
       instructions={props.attempt.instructions}
-      message="Waiting for authorization…"
+      message={t("Waiting for authorization…")}
       onCopy={copy}
       onOpen={open}
     />
@@ -774,7 +775,7 @@ function OAuthCode(props: {
     <DialogPrompt
       title={props.title}
       subtitle={props.attempt.instructions}
-      placeholder="Authorization code"
+      placeholder={t("Authorization code")}
       onConfirm={(code) => {
         if (!code) return
         void client.api.integration.oauth
@@ -821,13 +822,13 @@ function OAuthView(props: {
             ...(props.onCopy
               ? [
                   {
-                    title: props.instructions?.match(OAUTH_CODE) ? "copy code" : "copy link",
+                    title: props.instructions?.match(OAUTH_CODE) ? t("copy code") : t("copy link"),
                     key: "c",
                     onTrigger: props.onCopy,
                   },
                 ]
               : []),
-            ...(props.onOpen ? [{ title: "open link", key: "enter", onTrigger: props.onOpen }] : []),
+            ...(props.onOpen ? [{ title: t("open link"), key: "enter", onTrigger: props.onOpen }] : []),
           ],
         },
       }}
@@ -835,8 +836,8 @@ function OAuthView(props: {
         <DialogFooter
           actions={{
             secondary: [
-              ...(props.onOpen ? [{ title: "open", key: "o" }] : []),
-              ...(props.onCopy ? [{ title: "copy", key: "c" }] : []),
+              ...(props.onOpen ? [{ title: t("open"), key: "o" }] : []),
+              ...(props.onCopy ? [{ title: t("copy"), key: "c" }] : []),
             ],
           }}
         />
@@ -909,12 +910,12 @@ async function selectAnswer(
     field.type === "boolean"
       ? field.default === false
         ? [
-            { title: "No", value: false as FormValue },
-            { title: "Yes", value: true as FormValue },
+            { title: t("No"), value: false as FormValue },
+            { title: t("Yes"), value: true as FormValue },
           ]
         : [
-            { title: "Yes", value: true as FormValue },
-            { title: "No", value: false as FormValue },
+            { title: t("Yes"), value: true as FormValue },
+            { title: t("No"), value: false as FormValue },
           ]
       : (field.options ?? []).map((option) => ({
           title: option.label,
@@ -926,7 +927,7 @@ async function selectAnswer(
       () => (
         <DialogSelect<FormValue | undefined>
           title={formLabel(field) || title}
-          options={[...options, ...(!field.required ? [{ title: "Skip", value: undefined }] : [])]}
+          options={[...options, ...(!field.required ? [{ title: t("Skip"), value: undefined }] : [])]}
           current={field.type === "string" ? field.default : undefined}
           onSelect={(option) => resolve(option.value)}
         />
@@ -975,17 +976,17 @@ function StringChoiceField(props: {
     commands: [
       {
         id: "dialog.select.prev",
-        title: "Previous answer",
+        title: t("Previous answer"),
         group: "Form",
         run: () => setStore("selected", (store.selected + count - 1) % count),
       },
       {
         id: "dialog.select.next",
-        title: "Next answer",
+        title: t("Next answer"),
         group: "Form",
         run: () => setStore("selected", (store.selected + 1) % count),
       },
-      { id: "dialog.select.submit", title: "Select answer", group: "Form", run: () => select(store.selected) },
+      { id: "dialog.select.submit", title: t("Select answer"), group: "Form", run: () => select(store.selected) },
     ],
   }))
   Keymap.createLayer(() => ({
@@ -996,11 +997,11 @@ function StringChoiceField(props: {
     commands: [
       {
         id: "dialog.prompt.submit",
-        title: "Submit answer",
+        title: t("Submit answer"),
         group: "Form",
         run: () => submit(textarea()?.plainText.trim() || undefined),
       },
-      { bind: "escape", title: "Back to answers", group: "Form", run: back },
+      { bind: "escape", title: t("Back to answers"), group: "Form", run: back },
     ],
   }))
   return (
@@ -1010,13 +1011,13 @@ function StringChoiceField(props: {
         actions: {
           secondary: store.editing
             ? [
-                { title: "submit", key: "enter", onTrigger: () => submit(textarea()?.plainText.trim() || undefined) },
-                { title: "back", key: "esc", onTrigger: back },
+                { title: t("submit"), key: "enter", onTrigger: () => submit(textarea()?.plainText.trim() || undefined) },
+                { title: t("back"), key: "esc", onTrigger: back },
               ]
             : [
-                { title: "select", key: "↑/↓" },
-                { title: "confirm", key: "enter", onTrigger: () => select(store.selected) },
-                { title: "cancel", key: "esc", onTrigger: () => dialog.clear() },
+                { title: t("select"), key: "↑/↓" },
+                { title: t("confirm"), key: "enter", onTrigger: () => select(store.selected) },
+                { title: t("cancel"), key: "esc", onTrigger: () => dialog.clear() },
               ],
         },
       }}
@@ -1056,14 +1057,14 @@ function StringChoiceField(props: {
             <text fg={fg(rows.length)}>{rows.length + 1}.</text>
             <Show
               when={store.editing}
-              fallback={<text fg={fg(rows.length)}>{store.text || "Type your own answer"}</text>}
+              fallback={<text fg={fg(rows.length)}>{store.text || t("Type your own answer")}</text>}
             >
               <textarea
                 height={1}
                 flexGrow={1}
                 wrapMode="none"
                 initialValue={store.text}
-                placeholder={props.field.placeholder ?? "Type your own answer"}
+                placeholder={props.field.placeholder ?? t("Type your own answer")}
                 placeholderColor={theme.text.muted}
                 textColor={theme.text.formfield.focused}
                 focusedTextColor={theme.text.formfield.focused}
@@ -1087,7 +1088,7 @@ function StringChoiceField(props: {
           </box>
           <Show when={!props.field.required}>
             <text fg={fg(rows.length + 1)} onMouseUp={() => select(rows.length + 1)}>
-              {rows.length + 2}. Skip
+              {`${rows.length + 2}. ${t("Skip")}`}
             </text>
           </Show>
         </scrollbox>
@@ -1160,9 +1161,9 @@ async function multiselectAnswer(
                 disabled:
                   !selected.includes(option.value) && field.maxItems !== undefined && selected.length >= field.maxItems,
               })),
-              ...(field.custom ? [{ title: "Type your own answer", value: CUSTOM as typeof CUSTOM }] : []),
+              ...(field.custom ? [{ title: t("Type your own answer"), value: CUSTOM as typeof CUSTOM }] : []),
               {
-                title: "Continue",
+                title: t("Continue"),
                 value: SUBMIT as typeof SUBMIT,
                 description: invalid,
                 disabled: invalid !== undefined,
@@ -1196,7 +1197,7 @@ function customAnswer(
       () => (
         <DialogPrompt
           title={formLabel(field) || title}
-          placeholder="Type your own answer"
+          placeholder={t("Type your own answer")}
           onConfirm={(value) => {
             if (value) resolve(value)
           }}
@@ -1220,8 +1221,8 @@ async function externalAnswer(
           <DialogSelect<true | typeof OPEN>
             title={formLabel(field) || title}
             options={[
-              { title: opened ? "Open link again" : "Open link", value: OPEN as typeof OPEN, description: field.url },
-              { title: "I finished", value: true as const, description: field.description, disabled: !opened },
+              { title: opened ? t("Open link again") : t("Open link"), value: OPEN as typeof OPEN, description: field.url },
+              { title: t("I finished"), value: true as const, description: field.description, disabled: !opened },
             ]}
             onSelect={(option) => resolve(option.value)}
           />
@@ -1233,7 +1234,7 @@ async function externalAnswer(
     if (choice === true) return true
     const result = await new Promise<boolean | typeof CANCELLED>((resolve) => {
       dialog.replace(
-        () => <OAuthView title={formLabel(field) || title} message="Opening link…" />,
+        () => <OAuthView title={formLabel(field) || title} message={t("Opening link…")} />,
         () => resolve(CANCELLED),
       )
       void openUrl(field.url).then(
@@ -1262,7 +1263,7 @@ async function connected(
     data.location.model.sync(location),
     data.location.provider.sync(location),
   ])
-  toast.show({ variant: "success", message: `Connected ${integration.name}` })
+  toast.show({ variant: "success", message: `${t("Connected")} ${integration.name}` })
   if (onConnected) {
     onConnected(providerID(data, location, integration.id))
     return

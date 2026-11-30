@@ -15,6 +15,7 @@ import { Locale } from "../../util/locale"
 import { use } from "./render-context"
 import { generateThinkingSyntax } from "./thinking-syntax"
 import { canonicalToolName } from "../../util/tool-display"
+import { t } from "../../i18n"
 
 export const INLINE_TOOL_ICON_WIDTH = 2
 
@@ -143,7 +144,9 @@ function ReasoningHeader(props: {
     <Switch>
       <Match when={!props.done}>
         <box flexDirection="row">
-          <Spinner color={fg()}>{props.title ? "Thinking: " + props.title : "Thinking"}</Spinner>
+          <Spinner color={fg()}>
+            {props.title ? `${t("Thinking")}: ${props.title}` : t("Thinking")}
+          </Spinner>
         </box>
       </Match>
       <Match when={true}>
@@ -151,7 +154,7 @@ function ReasoningHeader(props: {
           <Show when={props.toggleable}>
             <span>{props.open ? "- " : "+ "}</span>
           </Show>
-          <span>Thought</span>
+          <span>{t("Thought")}</span>
           <Show when={props.title || props.duration}>
             <span>: </span>
           </Show>

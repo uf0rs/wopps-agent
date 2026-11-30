@@ -4,6 +4,7 @@ import { onMount } from "solid-js"
 import { DialogHighlights } from "../../../component/dialog-highlights"
 import type { Story } from "./index"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 
 // The v2.0.27 release highlights, as a release build embeds them.
 const items = [
@@ -32,15 +33,20 @@ const items = [
 function HighlightsStory(props: { context: Plugin.Context }) {
   const dimensions = useTerminalDimensions()
   const open = (count: number) =>
-    props.context.ui.dialog.show(() => <DialogHighlights version="2.0.27" items={items.slice(0, count)} />)
+    props.context.ui.dialog.show(() => (
+      <DialogHighlights
+        version="2.0.27"
+        items={items.slice(0, count).map((item) => ({ title: t(item.title), body: t(item.body) }))}
+      />
+    ))
 
   props.context.keymap.layer(() => ({
     commands: [
-      { bind: "o", title: "Open five highlights", group: "Storybook", run: () => open(5) },
-      { bind: "t", title: "Open two highlights", group: "Storybook", run: () => open(2) },
+      { bind: "o", title: t("Open five highlights"), group: "Storybook", run: () => open(5) },
+      { bind: "t", title: t("Open two highlights"), group: "Storybook", run: () => open(2) },
       {
         bind: "escape",
-        title: "Back to storybook",
+        title: t("Back to storybook"),
         group: "Storybook",
         run: () => props.context.ui.router.navigate({ type: "plugin", name: "storybook" }),
       },
@@ -53,11 +59,11 @@ function HighlightsStory(props: { context: Plugin.Context }) {
       <box flexGrow={1} />
       <StoryFooter
         context={props.context}
-        title="storybook / release highlights"
+        title={t("storybook / release highlights")}
         controls={[
-          { shortcut: "o", label: "five highlights" },
-          { shortcut: "t", label: "two highlights" },
-          { shortcut: "esc", label: "back" },
+          { shortcut: "o", label: t("five highlights") },
+          { shortcut: "t", label: t("two highlights") },
+          { shortcut: "esc", label: t("back") },
         ]}
       />
     </box>

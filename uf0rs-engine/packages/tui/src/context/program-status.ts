@@ -1,6 +1,7 @@
 import type { ProgramStatus, ProgramStatusKind } from "@opentui/core"
 import { createHash } from "node:crypto"
 import { createEffect, onCleanup } from "solid-js"
+import { t } from "../i18n"
 
 export type PendingSession = { id: string; title?: string } & (
   | { state: "blocked"; kind: ProgramStatusKind; message?: string }
@@ -61,10 +62,10 @@ function root(sessions: PendingSession[]): ProgramStatus {
       state: "blocked",
       kind: blocked.every((session) => session.kind === blocked[0].kind) ? blocked[0].kind : undefined,
       app: APP,
-      message: `${blocked.length} sessions need input`,
+      message: `${blocked.length} ${t("sessions need input")}`,
     }
   if (working.length === 1) return record(working[0])
-  if (working.length > 1) return { state: "working", app: APP, message: `${working.length} sessions working` }
+  if (working.length > 1) return { state: "working", app: APP, message: `${working.length} ${t("sessions working")}` }
   return { state: "idle", app: APP }
 }
 

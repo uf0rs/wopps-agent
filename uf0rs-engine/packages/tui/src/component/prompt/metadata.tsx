@@ -2,6 +2,7 @@ import { RGBA, TextAttributes } from "@opentui/core"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createMemo, Show } from "solid-js"
 import { useTheme } from "../../context/theme"
+import { t } from "../../i18n"
 import { Locale } from "../../util/locale"
 import { stringWidth } from "../../util/string-width"
 
@@ -23,7 +24,7 @@ export function PromptMetadataRow(props: {
   const theme = useTheme()
   const dimensions = useTerminalDimensions()
   const layout = createMemo(() => {
-    if (props.mode === "shell") return { agent: props.agent ?? "Shell", model: "" }
+    if (props.mode === "shell") return { agent: props.agent ?? t("Shell"), model: "" }
     return promptMetadataLayout({
       width: Math.max(0, dimensions().width - (dimensions().width < 44 ? 9 : 13)),
       terminalWidth: dimensions().width,
@@ -50,7 +51,7 @@ export function PromptMetadataRow(props: {
           )}
         </Show>
         <Show when={props.mode === "normal" && layout().auto}>
-          <text fg={fade(theme.text.feedback.warning.base, props.agentAlpha)}>auto</text>
+          <text fg={fade(theme.text.feedback.warning.base, props.agentAlpha)}>{t("auto")}</text>
         </Show>
         <Show when={props.mode === "normal" && layout().model}>
           <box flexDirection="row" gap={1} flexGrow={1} flexShrink={1} minWidth={0}>
@@ -159,7 +160,7 @@ function promptMetadataLayout(input: {
 function text(input: Layout) {
   return [
     ...(input.agent ? [input.agent] : []),
-    ...(input.auto ? ["auto"] : []),
+    ...(input.auto ? [t("auto")] : []),
     ...(input.model ? [...(input.agent ? ["·"] : []), input.model] : []),
     ...(input.provider ? [input.provider] : []),
     ...(input.variant ? ["·", input.variant] : []),

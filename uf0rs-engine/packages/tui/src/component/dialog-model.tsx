@@ -1,5 +1,6 @@
 import type { ModelInfo } from "@uf0rs/client"
 import { createMemo, createSignal, onMount, Show } from "solid-js"
+import { t } from "../i18n"
 import { useLocal } from "../context/local"
 import { DialogSelect } from "../ui/dialog-select"
 import { useDialog } from "../ui/dialog"
@@ -70,9 +71,9 @@ function DialogConnectedModels(props: {
     const value = limits.usage(model)
     if (value) {
       const level = usageLevel(value, model)
-      return { text: `${formatDollars(value.left)} left`, danger: level === "out" || level === "reached" }
+      return { text: `${formatDollars(value.left)} ${t("left")}`, danger: level === "out" || level === "reached" }
     }
-    if (limits.unlimited(model)) return { text: "No limit" }
+    if (limits.unlimited(model)) return { text: t("No limit") }
     return undefined
   }
   const [query, setQuery] = createSignal("")
@@ -85,7 +86,7 @@ function DialogConnectedModels(props: {
   // Under new designs the detail row shows the price, so the trailing slot only marks favorites.
   const trailing = (model: ModelInfo, favorite: boolean) => {
     if (newDesigns()) return favorite ? <FavoriteMarker /> : undefined
-    return isFreeModel(model) ? "Free" : undefined
+    return isFreeModel(model) ? t("Free") : undefined
   }
   // WOPPS's own free models get their own group at the end of the list instead of joining "WOPPS".
   const freeGroup = (model: ModelInfo) =>
@@ -129,12 +130,12 @@ function DialogConnectedModels(props: {
       })
     }
 
-    const favoriteOptions = toOptions(favorites, "Favorites")
+    const favoriteOptions = toOptions(favorites, t("Favorites"))
     const recentOptions = toOptions(
       recents.filter(
         (item) => !favorites.some((fav) => fav.providerID === item.providerID && fav.modelID === item.modelID),
       ),
-      "Recent",
+      t("Recent"),
     )
 
     const modelOptions = sortModelOptions(
@@ -152,8 +153,8 @@ function DialogConnectedModels(props: {
             providerName: provider?.name ?? model.providerID,
             title: model.name,
             releaseDate: model.time.released,
-            description: newDesigns() ? undefined : favorite ? "(Favorite)" : undefined,
-            category: connected() ? (freeGroup(model) ? "Free" : (provider?.name ?? model.providerID)) : undefined,
+            description: newDesigns() ? undefined : favorite ? t("(Favorite)") : undefined,
+            category: connected() ? (freeGroup(model) ? t("Free") : (provider?.name ?? model.providerID)) : undefined,
             footer: trailing(model, favorite),
             free: isFreeModel(model),
             detail: newDesigns() ? () => <ModelDetail model={model} usage={usage(model)} /> : undefined,
@@ -196,8 +197,8 @@ function DialogConnectedModels(props: {
     return [
       ...favoriteOptions,
       ...recentOptions,
-      ...modelOptions.filter((option) => option.category !== "Free"),
-      ...modelOptions.filter((option) => option.category === "Free"),
+      ...modelOptions.filter((option) => option.category !== t("Free")),
+      ...modelOptions.filter((option) => option.category === t("Free")),
     ]
   })
 
@@ -205,38 +206,40 @@ function DialogConnectedModels(props: {
 
   const title = createMemo(() => {
     const value = provider()
-    if (!value) return "Select model"
+    if (!value) return t("Select model")
     return value.name
   })
 
   return (
     <DialogSelect<ReturnType<typeof options>[number]["value"]>
       searchInTitle
-      titlePlaceholder="Search models"
+      titlePlaceholder={t("Search models")}
       options={options()}
       actions={[
         {
           command: "model.dialog.provider",
           title: newDesigns()
             ? connected()
-              ? "connect integration"
-              : "view all integrations"
+              ? t("connect integration")
+              : t("view all integrations")
             : connected()
-              ? "Connect an integration"
-              : "View all integrations",
+              ? t("Connect an integration")
+              : t("View all integrations"),
           selection: "none",
           onTrigger: props.onConnect,
         },
         {
           command: "model.dialog.usage",
-          title: newDesigns() ? "usage" : "Usage",
+          title: newDesigns() ? t("usage") : t("Usage"),
           selection: "none",
           hidden: !limits.info(),
           onTrigger: () => dialog.replace(() => <DialogUsage />),
         },
         {
           command: "model.dialog.favorite",
-          title: newDesigns() ? (option) => (isFavorite(option?.value) ? "unfavorite" : "favorite") : "Favorite",
+          title: newDesigns()
+            ? (option) => (isFavorite(option?.value) ? t("unfavorite") : t("favorite"))
+            : t("Favorite"),
           hidden: !connected(),
           onTrigger: (option) => {
             local.model.toggleFavorite(option.value as { providerID: string; modelID: string })

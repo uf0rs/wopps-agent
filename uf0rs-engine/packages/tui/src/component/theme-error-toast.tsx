@@ -1,5 +1,6 @@
 import { onCleanup } from "solid-js"
 import { useThemes } from "../context/theme"
+import { t } from "../i18n"
 import { useToast } from "../ui/toast"
 
 export function ThemeErrorToast() {
@@ -10,7 +11,7 @@ export function ThemeErrorToast() {
     themes.onError(({ name, error }) =>
       toast.show({
         variant: "error",
-        title: `Failed to load theme: ${name}`,
+        title: `${t("Failed to load theme")}: ${name}`,
         message: error.message,
       }),
     ),

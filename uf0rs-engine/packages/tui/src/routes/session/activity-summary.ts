@@ -9,6 +9,7 @@ import { visitEntries } from "./anchor-view"
 import { instructionPaths, type PartRef, type SessionEntry, type SessionNode } from "./grouping/session"
 import { reasoningContent } from "./message-parts"
 import { resolvePart } from "./rows"
+import { t } from "../../i18n"
 
 type Item = {
   message: SessionMessageAssistant
@@ -45,10 +46,10 @@ export function summarizeActivity(
 
 /** Status for a running item, independent of its details, so it doesn't flicker as they arrive. */
 export function busyLabel(part: Item["part"]) {
-  if (part.type === "reasoning") return "Thinking…"
+  if (part.type === "reasoning") return t("Thinking…")
   const name = canonicalToolName(part.name)
-  const noun = name === "shell" ? "command" : name === "execute" ? "code" : name
-  return `${part.state.status === "streaming" ? "Preparing" : "Running"} ${noun}…`
+  const noun = name === "shell" ? t("command") : name === "execute" ? t("code") : name
+  return `${part.state.status === "streaming" ? t("Preparing") : t("Running")} ${noun}…`
 }
 
 /**
@@ -88,7 +89,7 @@ export function activitySummary(items: readonly Item[], instructions: number, cl
   return {
     label: Object.entries(counts)
       .filter(([, count]) => count > 0)
-      .map(([name, count]) => `${count} ${name}${count === 1 ? "" : "s"}`)
+      .map(([name, count]) => `${count} ${t(count === 1 ? name : `${name}s`)}`)
       .join(", "),
     active: items.some((item) => isActive(item, closed)),
   }

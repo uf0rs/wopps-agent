@@ -34,6 +34,7 @@ import { createPluginSources } from "./source"
 import { isMissingPath } from "../util/config-directories"
 import { createMarkdownRenderer } from "./markdown"
 import { useLog, type LogTags } from "../context/log"
+import { t } from "../i18n"
 
 export interface PackageSource {
   readonly prepare: (spec: string, install?: boolean) => Promise<Host.Target>
@@ -234,7 +235,11 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
   // vanish either: the old generation may still own listeners or intervals.
   const deactivateNoisily = (id: string) =>
     deactivate(id).catch((error) =>
-      host.toast.show({ variant: "error", title: "Plugin", message: `${id}: cleanup failed: ${errorMessage(error)}` }),
+      host.toast.show({
+        variant: "error",
+        title: t("Plugin"),
+        message: `${id}: ${t("cleanup failed")}: ${errorMessage(error)}`,
+      }),
     )
 
   // Every lifecycle mutation — reconciles, manual dialog toggles, shutdown —
@@ -370,7 +375,7 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
           target,
           id: previous?.plugin.id,
           status: "failed",
-          error: previous?.active ? `${resolved.error} (previous version still active)` : resolved.error,
+          error: previous?.active ? `${resolved.error} ${t("(previous version still active)")}` : resolved.error,
         })
         if (previous) desired.set(previous.plugin.id, toDesired(previous))
         continue
@@ -381,7 +386,7 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
           target,
           id: previous.plugin.id,
           status: "failed",
-          error: previous.active ? `${setupFailure.error} (previous version still active)` : setupFailure.error,
+          error: previous.active ? `${setupFailure.error} ${t("(previous version still active)")}` : setupFailure.error,
         })
         desired.set(previous.plugin.id, toDesired(previous))
         continue
@@ -453,7 +458,7 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
         () => true,
         () => false,
       )
-      if (restored) errors.set(id, `${error} (previous version still active)`)
+      if (restored) errors.set(id, `${error} ${t("(previous version still active)")}`)
     }
 
     const failedTargets = new Set(failures.map((failure) => failure.target))
@@ -479,9 +484,9 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
       )
         host.toast.show({
           variant: "error",
-          title: `Plugin failed: ${state.target}`,
-          message: "Run /plugins to view details.",
-          action: { label: "Open plugins", run: () => host.keymap.dispatch("plugins.list") },
+          title: t("Plugin failed") + `: ${state.target}`,
+          message: t("Run /plugins to view details."),
+          action: { label: t("Open plugins"), run: () => host.keymap.dispatch("plugins.list") },
         })
     setStore("states", reconcileStore(states))
     log.info("plugin reconciliation completed", { id, durationMs: Date.now() - started, plugins: desired.size })
@@ -553,10 +558,14 @@ export function PluginProvider(props: ParentProps<{ packages: PackageSource; dir
         if (!first) return
         host.toast.show({
           variant: "error",
-          title: failed.length === 1 ? `Plugin failed: ${serverPluginName(first)}` : `${failed.length} plugins failed`,
+          title:
+            failed.length === 1
+              ? t("Plugin failed") + `: ${serverPluginName(first)}`
+              : `${failed.length} ${t("plugins failed")}`,
           message:
-            (failed.length > 1 ? `${failed.map(serverPluginName).join(", ")}\n` : "") + "Run /plugins to view details.",
-          action: { label: "Open plugins", run: () => host.keymap.dispatch("plugins.list") },
+            (failed.length > 1 ? `${failed.map(serverPluginName).join(", ")}\n` : "") +
+            t("Run /plugins to view details."),
+          action: { label: t("Open plugins"), run: () => host.keymap.dispatch("plugins.list") },
         })
       })
       .catch(() => undefined)

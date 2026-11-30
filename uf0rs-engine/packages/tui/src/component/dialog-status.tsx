@@ -1,5 +1,6 @@
 import { useTheme } from "../context/theme"
 import { DialogHeader, DialogLayout } from "../ui/dialog"
+import { t } from "../i18n"
 import { useData } from "../context/data"
 import { For, Match, Switch, Show, createMemo } from "solid-js"
 
@@ -15,11 +16,11 @@ export function DialogStatus() {
     return theme.text.muted
   }
   return (
-    <DialogLayout header={<DialogHeader title="Status" />}>
-      <Show when={mcp().length > 0} fallback={<text fg={theme.text.base}>No MCP servers</text>}>
+    <DialogLayout header={<DialogHeader title={t("Status")} />}>
+      <Show when={mcp().length > 0} fallback={<text fg={theme.text.base}>{t("No MCP servers")}</text>}>
         <box>
           <text fg={theme.text.base}>
-            {mcp().length} MCP server{mcp().length === 1 ? "" : "s"}
+            {mcp().length} {mcp().length === 1 ? t("MCP server") : t("MCP servers")}
           </text>
           <For each={mcp()}>
             {(item) => (
@@ -31,11 +32,11 @@ export function DialogStatus() {
                   <b>{item.name}</b>{" "}
                   <span style={{ fg: theme.text.muted }}>
                     <Switch fallback={item.status.status}>
-                      <Match when={item.status.status === "connected"}>Connected</Match>
+                      <Match when={item.status.status === "connected"}>{t("Connected")}</Match>
                       <Match when={item.status.status === "failed" && item.status}>{(val) => val().error}</Match>
-                      <Match when={item.status.status === "disabled"}>Disabled in configuration</Match>
+                      <Match when={item.status.status === "disabled"}>{t("Disabled in configuration")}</Match>
                       <Match when={item.status.status === "needs_auth" && item.status}>
-                        {(val) => `Needs authentication: ${val().error}`}
+                        {(val) => `${t("Needs authentication")}: ${val().error}`}
                       </Match>
                     </Switch>
                   </span>

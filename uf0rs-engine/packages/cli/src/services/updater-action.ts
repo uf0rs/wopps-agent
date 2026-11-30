@@ -46,3 +46,21 @@ function invalidComponent(value: string) {
   if (value.length !== maximumComponent.length) return value.length > maximumComponent.length
   return value > maximumComponent
 }
+
+/** Negative when `left` is older than `right`, 0 when neither is clearly newer. */
+export function compareReleases(left: string, right: string) {
+  const a = parseReleaseVersion(left)
+  const b = parseReleaseVersion(right)
+  if (!a || !b) return 0
+  const core = (value: string) => value.split(".").map(Number)
+  const [aMajor, aMinor, aPatch] = core(a.core)
+  const [bMajor, bMinor, bPatch] = core(b.core)
+  if (aMajor !== bMajor) return aMajor - bMajor
+  if (aMinor !== bMinor) return aMinor - bMinor
+  if (aPatch !== bPatch) return aPatch - bPatch
+  // Same core: a plain release outranks its prerelease, but two different prereleases of the
+  // same version are treated as equal — their ordering is not meaningful for update checks.
+  if (a.prerelease.length === 0 && b.prerelease.length > 0) return 1
+  if (b.prerelease.length === 0 && a.prerelease.length > 0) return -1
+  return 0
+}

@@ -5,6 +5,7 @@ import { DialogHeader, DialogLayout, useDialog } from "./dialog"
 import { createStore } from "solid-js/store"
 import { For } from "solid-js"
 import { Locale } from "../util/locale"
+import { t } from "../i18n"
 
 export type DialogConfirmProps = {
   title: string
@@ -35,19 +36,19 @@ export function DialogConfirm(props: DialogConfirmProps) {
     mode: "modal",
     commands: newDesigns()
       ? [
-          { bind: "return", title: "Confirm", group: "Dialog", run: () => choose("confirm") },
-          { bind: "escape", title: "Cancel", group: "Dialog", run: () => choose("cancel") },
+          { bind: "return", title: t("Confirm"), group: "Dialog", run: () => choose("confirm") },
+          { bind: "escape", title: t("Cancel"), group: "Dialog", run: () => choose("cancel") },
         ]
       : [
           {
             bind: "return",
-            title: "Confirm dialog selection",
+            title: t("Confirm dialog selection"),
             group: "Dialog",
             run: () => choose(store.active),
           },
           {
             bind: "left",
-            title: "Previous dialog option",
+            title: t("Previous dialog option"),
             group: "Dialog",
             run: () => {
               setStore("active", store.active === "confirm" ? "cancel" : "confirm")
@@ -55,7 +56,7 @@ export function DialogConfirm(props: DialogConfirmProps) {
           },
           {
             bind: "right",
-            title: "Next dialog option",
+            title: t("Next dialog option"),
             group: "Dialog",
             run: () => {
               setStore("active", store.active === "confirm" ? "cancel" : "confirm")
@@ -70,9 +71,9 @@ export function DialogConfirm(props: DialogConfirmProps) {
         actions: {
           primary: [
             // Footer labels are lowercase; the legacy buttons title-case the same labels.
-            { title: (props.label?.cancel ?? "cancel").toLowerCase(), key: "esc", onTrigger: () => choose("cancel") },
+            { title: t(props.label?.cancel ?? "cancel").toLowerCase(), key: "esc", onTrigger: () => choose("cancel") },
             {
-              title: (props.label?.confirm ?? "confirm").toLowerCase(),
+              title: t(props.label?.confirm ?? "confirm").toLowerCase(),
               key: "enter",
               onTrigger: () => choose("confirm"),
             },
@@ -90,7 +91,7 @@ export function DialogConfirm(props: DialogConfirmProps) {
                 onMouseUp={() => choose(key)}
               >
                 <text fg={key === store.active ? theme.text.action.primary.focused : theme.text.muted}>
-                  {Locale.titlecase(props.label?.[key] ?? key)}
+                  {t(Locale.titlecase(props.label?.[key] ?? key))}
                 </text>
               </box>
             )}

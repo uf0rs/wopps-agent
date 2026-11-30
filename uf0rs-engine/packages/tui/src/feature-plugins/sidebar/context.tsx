@@ -2,6 +2,7 @@ import { Plugin } from "@uf0rs/plugin/tui"
 import { createMemo, Show } from "solid-js"
 import { TextAttributes } from "@opentui/core"
 import { contextUsage } from "../../util/session"
+import { t } from "../../i18n"
 
 const money = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -23,20 +24,27 @@ export function SidebarContext(props: { context: Plugin.Context; sessionID: stri
     <Show when={state() || cost() > 0}>
       <box gap={0}>
         <text fg={accent()} attributes={TextAttributes.BOLD}>
-          Context
+          {t("Context")}
         </text>
         <Show when={state()}>
           {(value) => (
             <>
-              <text fg={theme.text.base}>{value().tokens.toLocaleString("en-US")} tokens</text>
+              <text fg={theme.text.base}>
+                {value().tokens.toLocaleString("en-US")} {t("tokens")}
+              </text>
               <Show when={value().percent !== undefined}>
-                <text fg={theme.text.muted}>{value().percent}% used</text>
+                <text fg={theme.text.muted}>
+                  {value().percent}
+                  {t("% used")}
+                </text>
               </Show>
             </>
           )}
         </Show>
         <Show when={cost() > 0}>
-          <text fg={theme.text.muted}>{money.format(cost())} spent</text>
+          <text fg={theme.text.muted}>
+            {money.format(cost())} {t("spent")}
+          </text>
         </Show>
       </box>
     </Show>

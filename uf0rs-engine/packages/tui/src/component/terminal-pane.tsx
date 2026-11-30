@@ -8,6 +8,7 @@ import { useClient } from "../context/client"
 import { Keymap } from "../context/keymap"
 import { useSessionTerminals } from "../context/session-terminals"
 import { useTheme, useThemes } from "../context/theme"
+import { t } from "../i18n"
 import { errorMessage } from "../util/error"
 
 declare module "@opentui/solid" {
@@ -235,7 +236,7 @@ export function TerminalPane(props: {
       }
       if (message.type !== "attached") return
       if (message.inputProtocol !== 1) {
-        setFailure("Persistent terminal server is out of date; restart WOPPS")
+        setFailure(t("Persistent terminal server is out of date; restart WOPPS"))
         next.close()
         return
       }
@@ -247,7 +248,7 @@ export function TerminalPane(props: {
       if (disposed) return
       const focused = terminal?.focused
       terminal = undefined
-      setFailure("Terminal connection failed")
+      setFailure(t("Terminal connection failed"))
       if (focused) props.onDisconnect?.()
     })
     next.addEventListener("close", () => {
@@ -255,7 +256,7 @@ export function TerminalPane(props: {
       const focused = terminal?.focused
       terminal = undefined
       // The removal event arrives separately; keep the terminal visible until then.
-      if (!exited) setFailure("Terminal disconnected")
+      if (!exited) setFailure(t("Terminal disconnected"))
       if (focused) props.onDisconnect?.()
     })
     socket = next

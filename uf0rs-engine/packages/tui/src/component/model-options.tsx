@@ -1,6 +1,7 @@
 import type { ModelInfo } from "@uf0rs/client"
 import { For, Show } from "solid-js"
 import { useTheme } from "../context/theme"
+import { t } from "../i18n"
 import { modelPreferenceKey } from "../model-preference"
 
 export function prioritizeFavorites<T extends { value: { providerID: string; modelID: string } }>(
@@ -65,7 +66,7 @@ export function ModelDetail(props: {
     [
       props.model.capabilities.input.map(modality).join(", "),
       tokens(props.model.limit.context),
-      ...(props.model.variants.length > 0 ? ["Reasoning"] : []),
+      ...(props.model.variants.length > 0 ? [t("Reasoning")] : []),
     ].filter(Boolean)
   const list = (items: string[]) => (
     <text fg={theme.text.muted} wrapMode="none" flexShrink={0}>
@@ -86,7 +87,7 @@ export function ModelDetail(props: {
         <box flexDirection="row" justifyContent={props.price === false ? "flex-start" : "space-between"} gap={2}>
           <Show when={props.price !== false}>
             <text fg={theme.text.muted} wrapMode="none">
-              {price()}
+              {t(price())}
             </text>
           </Show>
           {list(facts())}
@@ -98,7 +99,10 @@ export function ModelDetail(props: {
           <text fg={usage().danger ? theme.text.feedback.error.base : theme.text.muted} wrapMode="none">
             {usage().text}
           </text>
-          {list([...(price() && price() !== "Free" ? [`${price()} per 1M`] : [price()]), ...facts()].filter(Boolean))}
+          {list([
+            ...(price() && price() !== "Free" ? [`${price()} ${t("per 1M")}`] : [t(price())]),
+            ...facts(),
+          ].filter(Boolean))}
         </box>
       )}
     </Show>

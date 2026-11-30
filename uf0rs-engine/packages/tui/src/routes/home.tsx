@@ -16,25 +16,13 @@ import { useTheme } from "../context/theme"
 import { useUpdateNotification } from "../context/update-notification"
 import { useExit } from "../context/exit"
 import { FadeInText } from "../component/fade-in-text"
-import { useInterfaceLanguage, type InterfaceLanguage } from "../util/interface-language"
+import { t } from "../i18n"
 
 let once = false
-const homeCopy: Record<InterfaceLanguage, { tagline: string; prompts: string[]; shell: string[] }> = {
-  ru: {
-    tagline: "ТВОЙ НАПАРНИК ДЛЯ КОДА И ПК",
-    prompts: ["Найди и исправь ошибку в проекте", "Объясни, как устроен этот проект", "Добавь новую функцию"],
-    shell: ["git status", "Get-ChildItem", "pwd"],
-  },
-  en: {
-    tagline: "YOUR COMPANION FOR CODE & DESKTOP",
-    prompts: ["Find and fix an issue in this project", "Explain how this project works", "Add a small feature"],
-    shell: ["git status", "Get-ChildItem", "pwd"],
-  },
-  fr: {
-    tagline: "VOTRE COMPAGNON POUR LE CODE",
-    prompts: ["Trouve et corrige un problème", "Explique ce projet", "Ajoute une fonctionnalité"],
-    shell: ["git status", "Get-ChildItem", "pwd"],
-  },
+const homeCopy = {
+  tagline: "YOUR COMPANION FOR CODE & DESKTOP",
+  prompts: ["Find and fix an issue in this project", "Explain how this project works", "Add a small feature"],
+  shell: ["git status", "Get-ChildItem", "pwd"],
 }
 
 export function Home() {
@@ -49,7 +37,6 @@ export function Home() {
   const theme = useTheme()
   const dimensions = useTerminalDimensions()
   const [logoWidth, setLogoWidth] = createSignal(0)
-  const language = useInterfaceLanguage()
   // Global MCP elicitations can arrive without a session route, so keep them reachable from Home.
   const currentLocation = () => route.location ?? data.location.default()
   const forms = createMemo(() => data.session.form.list("global", currentLocation()) ?? [])
@@ -122,12 +109,12 @@ export function Home() {
               ◇ WOPPS
             </text>
             <text fg={theme.text.muted} selectable={false}>
-              terminal agent
+              {t("terminal agent")}
             </text>
           </box>
           <Logo />
           <text fg={theme.text.muted} selectable={false}>
-            {homeCopy[language()].tagline}
+            {t(homeCopy.tagline)}
           </text>
           <UpdateNotification width={Math.min(42, logoWidth() || 42)} />
           <Show when={wide()}>
@@ -140,20 +127,23 @@ export function Home() {
         <box flexGrow={1} minWidth={0} flexDirection="column" justifyContent={wide() ? "flex-start" : "center"}>
           <box width="100%" maxWidth={78} zIndex={1000} flexShrink={0} position="relative">
             <text fg={theme.hue.accent[200]} attributes={TextAttributes.BOLD} selectable={false}>
-              START
+              {t("START")}
             </text>
             <text fg={theme.text.muted} selectable={false}>
-              Describe a task, or type / to open commands.
+              {t("Describe a task, or type / to open commands.")}
             </text>
             <box height={1} />
             <Prompt
               ref={bind}
-              placeholders={{ normal: homeCopy[language()].prompts, shell: homeCopy[language()].shell }}
+              placeholders={{
+                normal: homeCopy.prompts.map((prompt) => t(prompt)),
+                shell: homeCopy.shell.map((entry) => t(entry)),
+              }}
               disabled={forms().length > 0}
             />
             <box height={1} />
             <text fg={theme.text.muted} selectable={false}>
-              /models model · /files workspace · /sessions switch
+              {t("/models model · /files workspace · /sessions switch")}
             </text>
           </box>
         </box>

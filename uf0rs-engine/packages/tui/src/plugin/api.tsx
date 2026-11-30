@@ -31,6 +31,7 @@ import { useStorage } from "../context/storage"
 import { useSessionTabs } from "../context/session-tabs"
 import { useOptionalPanel } from "../context/panel"
 import { useLocal } from "../context/local"
+import { t } from "../i18n"
 import { abbreviateHome } from "../util/path-format"
 
 export type Dispose = () => Promise<void>
@@ -126,7 +127,7 @@ export function createPluginContext(input: {
       host.toast.show({
         ...toast,
         title: toast.title ?? host.data.session.get(sessionID)?.title,
-        action: { label: "Open", run: () => host.route.navigate({ type: "session", sessionID }) },
+        action: { label: t("Open"), run: () => host.route.navigate({ type: "session", sessionID }) },
       })
     },
   }

@@ -1,5 +1,6 @@
 import * as fuzzysort from "fuzzysort"
 import { createMemo, createSignal } from "solid-js"
+import { t } from "../i18n"
 import { useData } from "../context/data"
 import { useLocal } from "../context/local"
 import { useLocation } from "../context/location"
@@ -52,19 +53,19 @@ export function DialogFreeModels(props: {
 
   return (
     <DialogSelect
-      title="Free models"
-      description="Connect a provider for access to more models"
+      title={t("Free models")}
+      description={t("Connect a provider for access to more models")}
       options={options()}
       actions={[
         {
           command: "model.dialog.provider",
-          title: "connect provider",
+          title: t("connect provider"),
           selection: "none",
           onTrigger: props.onConnect,
         },
         {
           command: "model.dialog.favorite",
-          title: (option) => (isFavorite(option?.value) ? "unfavorite" : "favorite"),
+          title: (option) => (isFavorite(option?.value) ? t("unfavorite") : t("favorite")),
           onTrigger: (option) => local.model.toggleFavorite(option.value),
         },
       ]}

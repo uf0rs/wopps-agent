@@ -1,4 +1,5 @@
 import { createMemo, createSignal } from "solid-js"
+import { t } from "../i18n"
 import { useConfig, useNewDesigns } from "../config"
 import { DIALOG_LIST_INSET } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
@@ -39,9 +40,9 @@ export function DialogExperiments() {
 
   const options = createMemo(() =>
     experiments.map((experiment) => ({
-      title: experiment.title,
-      searchText: experiment.description,
-      footer: enabled(experiment) ? "on" : "off",
+      title: t(experiment.title),
+      searchText: t(experiment.description),
+      footer: enabled(experiment) ? t("on") : t("off"),
       value: experiment,
     })),
   )
@@ -63,29 +64,29 @@ export function DialogExperiments() {
 
   return (
     <DialogSelect
-      title="Experiments"
+      title={t("Experiments")}
       options={options()}
       renderFilter={experiments.length > 0}
       onMove={(option) => setSelected(option.value)}
       onSelect={(option) => void change(option.value)}
       emptyView={
         <box paddingLeft={DIALOG_LIST_INSET} paddingRight={DIALOG_LIST_INSET}>
-          <text fg={theme.text.muted}>No experiments available</text>
+          <text fg={theme.text.muted}>{t("No experiments available")}</text>
         </box>
       }
-      footerHints={experiments.length > 0 && !newDesigns() ? [{ title: "change", label: "←/→" }] : []}
+      footerHints={experiments.length > 0 && !newDesigns() ? [{ title: t("change"), label: "←/→" }] : []}
       bindings={
         experiments.length > 0
           ? [
               {
                 bind: "left",
-                title: "Previous value",
+                title: t("Previous value"),
                 group: "Experiments",
                 run: () => void change(),
               },
               {
                 bind: "right",
-                title: "Next value",
+                title: t("Next value"),
                 group: "Experiments",
                 run: () => void change(),
               },

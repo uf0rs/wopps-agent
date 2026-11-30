@@ -5,6 +5,7 @@ import { useTheme, useThemes } from "../../../context/theme"
 import { usePlugin } from "../../../plugin/context"
 import type { Story } from "./index"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 
 const fixtures = [
   {
@@ -123,25 +124,25 @@ function MermanLayoutsStory(props: { context: Plugin.Context }) {
     commands: [
       {
         bind: "escape",
-        title: "Back to storybook",
+        title: t("Back to storybook"),
         group: "Storybook",
         run: () => props.context.ui.router.navigate({ type: "plugin", name: "storybook" }),
       },
       {
         bind: "left,k",
-        title: "Previous fixture",
+        title: t("Previous fixture"),
         group: "Storybook",
         run: () => move(-1),
       },
       {
         bind: "right,j",
-        title: "Next fixture",
+        title: t("Next fixture"),
         group: "Storybook",
         run: () => move(1),
       },
       {
         bind: "r",
-        title: "Reset fixture",
+        title: t("Reset fixture"),
         group: "Storybook",
         run: () => {
           setSelected(0)
@@ -162,7 +163,7 @@ function MermanLayoutsStory(props: { context: Plugin.Context }) {
         {(item) => (
           <scrollbox flexGrow={1} minHeight={0} viewportOptions={{ paddingRight: 1 }}>
             <box paddingLeft={2} paddingRight={2} paddingTop={1} flexDirection="column">
-              <text fg={theme.text.base}>{item.fixture.title}</text>
+              <text fg={theme.text.base}>{t(item.fixture.title)}</text>
               <text fg={theme.text.muted}>{item.fixture.id}</text>
               <box height={1} />
               <markdown
@@ -182,12 +183,12 @@ function MermanLayoutsStory(props: { context: Plugin.Context }) {
       </Show>
       <StoryFooter
         context={props.context}
-        title="storybook / Mermaid layouts"
+        title={t("storybook / Mermaid layouts")}
         details={[`${selected() + 1}/${fixtures.length}`, fixture().id, `${dimensions().width}x${dimensions().height}`]}
         controls={[
-          { shortcut: "j/k or ←/→", label: "fixture" },
-          { shortcut: "r", label: "reset" },
-          { shortcut: "esc", label: "back" },
+          { shortcut: "j/k or ←/→", label: t("fixture") },
+          { shortcut: "r", label: t("reset") },
+          { shortcut: "esc", label: t("back") },
         ]}
       />
     </box>

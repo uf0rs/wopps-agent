@@ -1,4 +1,5 @@
 import { Slug } from "@uf0rs/core/util/slug"
+import { t } from "../i18n"
 import { useNewDesigns } from "../config"
 import { type DialogContext } from "../ui/dialog"
 import { DialogPrompt } from "../ui/dialog-prompt"
@@ -7,14 +8,14 @@ export function DialogWorktreeName(props: { onConfirm: (name: string) => void })
   const newDesigns = useNewDesigns()
   return (
     <DialogPrompt
-      title="Name worktree"
-      placeholder="Worktree name"
+      title={t("Name worktree")}
+      placeholder={t("Worktree name")}
       onConfirm={(value) => props.onConfirm(slugify(value) || Slug.create())}
       actions={[
         {
-          title: newDesigns() ? "generate name" : "generate one",
+          title: newDesigns() ? t("generate name") : t("generate one"),
           command: "dialog.worktree.generate",
-          commandTitle: "Generate worktree name",
+          commandTitle: t("Generate worktree name"),
           onTrigger: (prompt) => prompt.setValue(Slug.create()),
         },
       ]}

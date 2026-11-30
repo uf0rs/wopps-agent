@@ -6,6 +6,7 @@ import { SidebarTodo } from "../../sidebar/todo"
 import type { TodoStatus } from "../../../util/todo"
 import type { Story } from "./index"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 
 const statuses: TodoStatus[] = ["pending", "in_progress", "completed", "cancelled"]
 
@@ -67,42 +68,45 @@ function TodoStory(props: { context: Plugin.Context }) {
     commands: [
       {
         bind: "escape",
-        title: "Back to storybook",
+        title: t("Back to storybook"),
         group: "Storybook",
         run: () => props.context.ui.router.navigate({ type: "plugin", name: "storybook" }),
       },
       {
         bind: "up,k",
-        title: "Previous todo",
+        title: t("Previous todo"),
         group: "Storybook",
         run: () => setSelected((index) => Math.max(0, index - 1)),
       },
       {
         bind: "down,j",
-        title: "Next todo",
+        title: t("Next todo"),
         group: "Storybook",
         run: () => setSelected((index) => Math.min(todos().length - 1, index + 1)),
       },
-      { bind: "s", title: "Cycle status", group: "Storybook", run: cycle },
+      { bind: "s", title: t("Cycle status"), group: "Storybook", run: cycle },
       {
         bind: "a",
-        title: "Add todo",
+        title: t("Add todo"),
         group: "Storybook",
         run: () =>
           setTodos((list) => [
             ...list,
-            { content: `Follow-up task ${list.length + 1} with a longer description that wraps`, status: "pending" },
+            {
+              content: `${t("Follow-up task")} ${list.length + 1} ${t("with a longer description that wraps")}`,
+              status: "pending",
+            },
           ]),
       },
       {
         bind: "c",
-        title: "Complete all",
+        title: t("Complete all"),
         group: "Storybook",
         run: () => setTodos((list) => list.map((todo) => ({ ...todo, status: "completed" as TodoStatus }))),
       },
       {
         bind: "x",
-        title: "Clear todos",
+        title: t("Clear todos"),
         group: "Storybook",
         run: () => {
           setTodos([])
@@ -111,7 +115,7 @@ function TodoStory(props: { context: Plugin.Context }) {
       },
       {
         bind: "r",
-        title: "Reset",
+        title: t("Reset"),
         group: "Storybook",
         run: () => {
           setTodos(initial)
@@ -125,7 +129,7 @@ function TodoStory(props: { context: Plugin.Context }) {
     <box width={dimensions().width} height={dimensions().height} backgroundColor={theme.background.base}>
       <box flexDirection="row" flexGrow={1} paddingTop={1} paddingLeft={2} paddingRight={2} gap={4}>
         <box flexGrow={1} flexDirection="column">
-          <text fg={theme.text.base}>Fixture todowrite input</text>
+          <text fg={theme.text.base}>{t("Fixture todowrite input")}</text>
           <box height={1} />
           <For each={todos()}>
             {(todo, index) => (
@@ -142,17 +146,17 @@ function TodoStory(props: { context: Plugin.Context }) {
       </box>
       <StoryFooter
         context={props.context}
-        title="storybook / todo sidebar"
-        details={[`${todos().length} todos`]}
-        message="Hidden when there are no pending or in-progress todos"
+        title={t("storybook / todo sidebar")}
+        details={[`${todos().length} ${todos().length === 1 ? t("todo") : t("todos")}`]}
+        message={t("Hidden when there are no pending or in-progress todos")}
         controls={[
-          { shortcut: "↑↓", label: "select" },
-          { shortcut: "s", label: "cycle status" },
-          { shortcut: "a", label: "add" },
-          { shortcut: "c", label: "complete all" },
-          { shortcut: "x", label: "clear" },
-          { shortcut: "r", label: "reset" },
-          { shortcut: "esc", label: "back" },
+          { shortcut: "↑↓", label: t("select") },
+          { shortcut: "s", label: t("cycle status") },
+          { shortcut: "a", label: t("add") },
+          { shortcut: "c", label: t("complete all") },
+          { shortcut: "x", label: t("clear") },
+          { shortcut: "r", label: t("reset") },
+          { shortcut: "esc", label: t("back") },
         ]}
       />
     </box>

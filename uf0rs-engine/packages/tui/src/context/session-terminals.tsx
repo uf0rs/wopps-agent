@@ -1,6 +1,7 @@
 import type { PersistentPtyInfo } from "@uf0rs/client"
 import { createSignal, onCleanup } from "solid-js"
 import { createSimpleContext } from "./helper"
+import { t } from "../i18n"
 import { useClient } from "./client"
 import { useData } from "./data"
 import { useEvent } from "./event"
@@ -105,7 +106,7 @@ export const { use: useSessionTerminals, provider: SessionTerminalsProvider } = 
           sessionID,
           args: [],
           cwd: session?.location.directory,
-          title: "Terminal",
+          title: t("Terminal"),
           env: {},
         })
         await refresh(sessionID)

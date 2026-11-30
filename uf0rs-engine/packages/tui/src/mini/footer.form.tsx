@@ -35,6 +35,7 @@ import type { FormBodyState } from "./form.shared"
 import type { RunFooterTheme } from "./theme"
 import type { FormCancel, FormReply, MiniFormRequest } from "./types"
 import { stringWidth } from "../util/string-width"
+import { t } from "../i18n"
 
 export function RunFormBody(props: {
   request: MiniFormRequest
@@ -99,12 +100,16 @@ export function RunFormBody(props: {
   })
 
   const action = createMemo(() => {
-    if (confirm()) return "submit"
-    if (textual() || state().editing) return "save"
+    if (confirm()) return t("submit")
+    if (textual() || state().editing) return t("save")
     const field = externalField()
-    if (!field) return "choose"
-    if (state().answers[field.key] === true) return formSingle(props.request) ? "submit" : "next"
-    return state().externalReady[field.key] ? (size().width < 24 ? "done" : "acknowledge") : "open URL"
+    if (!field) return t("choose")
+    if (state().answers[field.key] === true) return formSingle(props.request) ? t("submit") : t("next")
+    return state().externalReady[field.key]
+      ? size().width < 24
+        ? t("done")
+        : t("acknowledge")
+      : t("open URL")
   })
 
   createEffect(() => {
@@ -199,7 +204,7 @@ export function RunFormBody(props: {
     const field = current()
     if (field?.type === "external") {
       if (state().answers[field.key] !== true) {
-        setState((previous) => formSetError(previous, `Acknowledge ${formLabel(field)}`))
+        setState((previous) => formSetError(previous, `${t("Acknowledge")} ${formLabel(field)}`))
         return
       }
     } else if (field) {
@@ -235,7 +240,7 @@ export function RunFormBody(props: {
       setState((previous) => formSetExternalReady(previous, field.key))
     } catch {
       setState((previous) => formSetExternalReady(previous, field.key))
-      setState((previous) => formSetError(previous, "Could not open the URL. Open it manually, then press enter."))
+      setState((previous) => formSetError(previous, t("Could not open the URL. Open it manually, then press enter.")))
     }
   }
 
@@ -326,7 +331,7 @@ export function RunFormBody(props: {
         <Show when={!unsupported() && !formSingle(props.request)}>
           <text fg={props.theme.muted} wrapMode="none" flexShrink={0}>
             {confirm()
-              ? "Review"
+              ? t("Review")
               : `${Math.min(state().field + 1, props.request.fields.length)}/${props.request.fields.length}`}
           </text>
         </Show>
@@ -374,7 +379,7 @@ export function RunFormBody(props: {
                   {value()}
                 </text>
                 <text width="100%" fg={props.theme.muted} flexShrink={0}>
-                  This request remains pending until you dismiss it.
+                  {t("This request remains pending until you dismiss it.")}
                 </text>
               </box>
             )}
@@ -394,10 +399,10 @@ export function RunFormBody(props: {
                   flexShrink={0}
                 >
                   {state().answers[field().key] === true
-                    ? "Acknowledged"
+                    ? t("Acknowledged")
                     : state().externalReady[field().key]
-                      ? "Press enter to acknowledge completion"
-                      : "Press enter to open the URL"}
+                      ? t("Press enter to acknowledge completion")
+                      : t("Press enter to open the URL")}
                 </text>
               </box>
             )}
@@ -406,8 +411,8 @@ export function RunFormBody(props: {
             <box width="100%" flexDirection="column" flexShrink={0} gap={compact() ? 0 : 1}>
               <text width="100%" fg={props.theme.text} wrapMode="word" flexShrink={0}>
                 {answerField()!.description ?? formLabel(answerField()!)}
-                {answerField()!.required ? " (required)" : ""}
-                {multiple() ? " (select all that apply)" : ""}
+                {answerField()!.required ? ` ${t("(required)")}` : ""}
+                {multiple() ? ` ${t("(select all that apply)")}` : ""}
               </text>
               <Show when={!textual() && !state().editing}>
                 <box width="100%" flexDirection="column" flexShrink={0}>
@@ -514,7 +519,7 @@ export function RunFormBody(props: {
                             : props.theme.formfieldText
                         }
                       >
-                        Type your own answer
+                        {t("Type your own answer")}
                       </text>
                     </box>
                   </Show>
@@ -530,9 +535,9 @@ export function RunFormBody(props: {
                     {formLabel(field)}:{" "}
                     {field.type === "external"
                       ? state().answers[field.key] === true
-                        ? "acknowledged"
-                        : "required"
-                      : formDisplay(field, state().answers[field.key]) || "(not answered)"}
+                        ? t("acknowledged")
+                        : t("required")
+                      : formDisplay(field, state().answers[field.key]) || t("(not answered)")}
                   </text>
                 )}
               </For>
@@ -597,18 +602,18 @@ export function RunFormBody(props: {
               minWidth={0}
             >
               {state().submitting
-                ? "submitting…"
+                ? t("submitting…")
                 : unsupported()
-                  ? "esc dismiss"
+                  ? t("esc dismiss")
                   : confirm()
-                    ? "enter submit   esc dismiss"
+                    ? t("enter submit   esc dismiss")
                     : editing()
-                      ? "enter save   esc dismiss"
+                      ? t("enter save   esc dismiss")
                       : externalField()
-                        ? `enter ${action()}   esc dismiss`
+                        ? `${t("enter")} ${action()}   ${t("esc dismiss")}`
                         : props.mono
-                          ? "up/down select   enter choose   tab next   esc dismiss"
-                          : "↑↓ select   enter choose   tab next   esc dismiss"}
+                          ? t("up/down select   enter choose   tab next   esc dismiss")
+                          : t("↑↓ select   enter choose   tab next   esc dismiss")}
             </text>
             <Show when={state().error}>
               <text fg={props.theme.error} wrapMode="none" truncate flexShrink={1}>
@@ -626,18 +631,20 @@ export function RunFormBody(props: {
               wrapMode="none"
               flexShrink={0}
             >
-              {state().submitting ? "submitting…" : `enter ${action()}`}
+              {state().submitting ? t("submitting…") : `${t("enter")} ${action()}`}
             </text>
           </Show>
           <Show when={!state().submitting}>
             <text height={1} fg={props.theme.muted} wrapMode="none" flexShrink={0}>
-              esc dismiss
+              {t("esc dismiss")}
             </text>
           </Show>
           <Show when={!state().submitting && size().height >= 10}>
             <text fg={props.theme.muted} wrapMode="word" maxWidth="100%" flexShrink={0}>
-              {size().width >= 56 && rows().length > 0 && !state().editing ? "up/down select  tab next  " : ""}pgup/pgdn
-              scroll
+              {size().width >= 56 && rows().length > 0 && !state().editing
+                ? `${t("up/down select")}  ${t("tab next")}  `
+                : ""}
+              {t("pgup/pgdn scroll")}
             </text>
           </Show>
         </box>

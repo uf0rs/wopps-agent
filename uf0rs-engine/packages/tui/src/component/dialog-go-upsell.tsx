@@ -3,6 +3,7 @@ import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import type { FormAnswer, IntegrationOauthConnectOutput, IntegrationOAuthMethod } from "@uf0rs/client"
 import * as Open from "@uf0rs/util/open"
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import { t } from "../i18n"
 import { useConfig, useNewDesigns } from "../config"
 import { useClient } from "../context/client"
 import { useClipboard } from "../context/clipboard"
@@ -95,13 +96,13 @@ export function DialogGoUpsell(props: {
   Keymap.createLayer(() => ({
     mode: "modal",
     commands: [
-      { bind: "return", title: "Confirm Go option", group: "Dialog", run: () => run(selected()) },
-      { bind: "left", title: "Previous Go option", group: "Dialog", run: () => step(-1) },
-      { bind: "up", title: "Previous Go option", group: "Dialog", run: () => step(-1) },
-      { bind: "shift+tab", title: "Previous Go option", group: "Dialog", run: () => step(-1) },
-      { bind: "right", title: "Next Go option", group: "Dialog", run: () => step(1) },
-      { bind: "down", title: "Next Go option", group: "Dialog", run: () => step(1) },
-      { bind: "tab", title: "Next Go option", group: "Dialog", run: () => step(1) },
+      { bind: "return", title: t("Confirm Go option"), group: "Dialog", run: () => run(selected()) },
+      { bind: "left", title: t("Previous Go option"), group: "Dialog", run: () => step(-1) },
+      { bind: "up", title: t("Previous Go option"), group: "Dialog", run: () => step(-1) },
+      { bind: "shift+tab", title: t("Previous Go option"), group: "Dialog", run: () => step(-1) },
+      { bind: "right", title: t("Next Go option"), group: "Dialog", run: () => step(1) },
+      { bind: "down", title: t("Next Go option"), group: "Dialog", run: () => step(1) },
+      { bind: "tab", title: t("Next Go option"), group: "Dialog", run: () => step(1) },
     ],
   }))
 
@@ -124,7 +125,7 @@ export function DialogGoUpsell(props: {
         bg={selected() === action ? undefined : textBg()}
         attributes={selected() === action ? TextAttributes.BOLD : undefined}
       >
-        {action}
+        {t(action)}
       </text>
     </box>
   )
@@ -155,7 +156,7 @@ export function DialogGoUpsell(props: {
       <box zIndex={1} paddingLeft={inset()} paddingRight={inset()} paddingBottom={short() ? 0 : 1} gap={short() ? 0 : 1}>
         <box flexDirection="row" justifyContent="space-between" flexShrink={0}>
           <text attributes={TextAttributes.BOLD} fg={theme.text.base} bg={textBg()}>
-            Free limit reached
+            {t("Free limit reached")}
           </text>
           <text fg={theme.text.muted} bg={textBg()} onMouseUp={() => dialog.clear()}>
             esc
@@ -166,10 +167,11 @@ export function DialogGoUpsell(props: {
           fallback={
             <scrollbox maxHeight={bodyMaxHeight()} flexShrink={1}>
               <text fg={theme.text.muted} bg={textBg()} wrapMode="word">
-                You've used today's free messages.{props.reset ? ` Resets at ${props.reset}.` : ""}
+                {t("You've used today's free messages.")}
+                {props.reset ? ` ${t("Resets at")} ${props.reset}.` : ""}
               </text>
               <text fg={theme.text.muted} bg={textBg()} wrapMode="word">
-                WOPPS Go gives you reliable access to the best open-source models for $10/month.
+                {t("WOPPS Go gives you reliable access to the best open-source models for $10/month.")}
               </text>
               <Link href={GO_URL} fg={primary()} bg={textBg()} wrapMode="none" />
             </scrollbox>
@@ -177,10 +179,11 @@ export function DialogGoUpsell(props: {
         >
           <box>
             <text fg={theme.text.muted} bg={textBg()} wrapMode="word">
-              You've used today's free messages.{props.reset ? ` Resets at ${props.reset}.` : ""}
+              {t("You've used today's free messages.")}
+              {props.reset ? ` ${t("Resets at")} ${props.reset}.` : ""}
             </text>
             <text fg={theme.text.muted} bg={textBg()} wrapMode="word">
-              WOPPS Go gives you reliable access to the best open-source models for $10/month.
+              {t("WOPPS Go gives you reliable access to the best open-source models for $10/month.")}
             </text>
           </box>
           <box ref={setAnchor} height={7} paddingBottom={1} alignItems="center" justifyContent="flex-end">
@@ -272,7 +275,7 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
     if (closed || dialog.stack.length === 0) return false
     if (!valid()) return null
     if (announce) {
-      toast.show({ variant: "success", message: `Connected ${integration()?.name ?? "WOPPS Console"}` })
+      toast.show({ variant: "success", message: `${t("Connected")} ${integration()?.name ?? "WOPPS Console"}` })
     }
     finish()
     return true
@@ -301,7 +304,7 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
           }
           toast.show({
             variant: "error",
-            message: status.status === "failed" ? status.message : "Authorization expired",
+            message: status.status === "failed" ? status.message : t("Authorization expired"),
           })
           dialog.clear()
         } catch (cause) {
@@ -386,7 +389,7 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
     if (!current) return
     Open.openUrl(current.url).catch(() =>
       toast.show({
-        message: "Could not open the browser. Copy the URL and continue manually.",
+        message: t("Could not open the browser. Copy the URL and continue manually."),
         variant: "error",
       }),
     )
@@ -398,7 +401,7 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
     const value = current.instructions.match(OAUTH_CODE)?.[0] ?? current.url
     clipboard
       .write(value)
-      .then(() => toast.show({ message: "Copied to clipboard", variant: "info" }))
+      .then(() => toast.show({ message: t("Copied to clipboard"), variant: "info" }))
       .catch(toast.error)
   }
 
@@ -406,12 +409,12 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
     mode: "modal",
     enabled: () => Boolean(attempt()),
     commands: [
-      { bind: newDesigns() ? "return" : "o", title: "Open authorization URL", group: "Dialog", run: open },
-      { bind: "c", title: "Copy authorization details", group: "Dialog", run: copy },
+      { bind: newDesigns() ? "return" : "o", title: t("Open authorization URL"), group: "Dialog", run: open },
+      { bind: "c", title: t("Copy authorization details"), group: "Dialog", run: copy },
     ],
   }))
 
-  const title = () => method()?.label ?? "Connect an integration"
+  const title = () => method()?.label ?? t("Connect an integration")
 
   return (
     <DialogLayout
@@ -421,11 +424,11 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
           primary: attempt()
             ? [
                 {
-                  title: attempt()?.instructions.match(OAUTH_CODE) ? "copy code" : "copy link",
+                  title: attempt()?.instructions.match(OAUTH_CODE) ? t("copy code") : t("copy link"),
                   key: "c",
                   onTrigger: copy,
                 },
-                { title: "open link", key: "enter", onTrigger: open },
+                { title: t("open link"), key: "enter", onTrigger: open },
               ]
             : [],
         },
@@ -435,8 +438,8 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
           actions={{
             secondary: attempt()
               ? [
-                  { title: "open", key: "o" },
-                  { title: "copy", key: "c" },
+                  { title: t("open"), key: "o" },
+                  { title: t("copy"), key: "c" },
                 ]
               : [],
           }}
@@ -454,7 +457,9 @@ function DialogGoUpsellConnect(props: { canContinue?: () => boolean; onSubscribe
             </box>
           )}
         </Show>
-        <text fg={theme.text.muted}>{attempt() ? "Waiting for authorization…" : "Starting authorization…"}</text>
+        <text fg={theme.text.muted}>
+          {attempt() ? t("Waiting for authorization…") : t("Starting authorization…")}
+        </text>
       </box>
     </DialogLayout>
   )

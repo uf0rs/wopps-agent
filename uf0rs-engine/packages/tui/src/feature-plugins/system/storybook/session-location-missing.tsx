@@ -6,13 +6,14 @@ import { DialogWorkspaces } from "../../../component/dialog-workspaces"
 import { SessionLocationUnavailable } from "../../../routes/session/location-missing"
 import type { Story } from "./index"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 
 const directory = "/Users/kit/code/open-source/uf0rs-workerd-profile"
 
 function SessionLocationMissingStory(props: { context: Plugin.Context }) {
   const dimensions = useTerminalDimensions()
   const theme = props.context.theme
-  const [message, setMessage] = createSignal("Choose another directory to continue")
+  const [message, setMessage] = createSignal(t("Choose another directory to continue"))
   const open = () =>
     props.context.ui.dialog.show(() => (
       <DialogWorkspaces
@@ -27,7 +28,7 @@ function SessionLocationMissingStory(props: { context: Plugin.Context }) {
         fixture
         onSelect={(selection) => {
           if (selection.type !== "directory") return
-          setMessage(`Selected ${selection.directory}`)
+          setMessage(`${t("Selected")} ${selection.directory}`)
           props.context.ui.dialog.clear()
         }}
       />
@@ -37,7 +38,7 @@ function SessionLocationMissingStory(props: { context: Plugin.Context }) {
     commands: [
       {
         bind: "escape",
-        title: "Back to storybook",
+        title: t("Back to storybook"),
         group: "Storybook",
         run: () => props.context.ui.router.navigate({ type: "plugin", name: "storybook" }),
       },
@@ -52,21 +53,21 @@ function SessionLocationMissingStory(props: { context: Plugin.Context }) {
         </text>
         <text fg={theme.text.muted}>build · GPT-5.6 Sol (high)</text>
         <box height={1} />
-        <text fg={theme.text.base}>You</text>
-        <text fg={theme.text.muted}>Test the mounted workspace and verify the deployment.</text>
+        <text fg={theme.text.base}>{t("You")}</text>
+        <text fg={theme.text.muted}>{t("Test the mounted workspace and verify the deployment.")}</text>
         <box height={1} />
         <text fg={theme.text.base}>Build · GPT-5.6 Sol (high)</text>
-        <text fg={theme.text.muted}>The deployment is verified and the worktree is clean.</text>
+        <text fg={theme.text.muted}>{t("The deployment is verified and the worktree is clean.")}</text>
         <box flexGrow={1} />
         <SessionLocationUnavailable directory={directory} onMove={open} />
       </box>
       <StoryFooter
         context={props.context}
-        title="storybook / missing session directory"
+        title={t("storybook / missing session directory")}
         status={message()}
         controls={[
-          { shortcut: "enter", label: "confirm" },
-          { shortcut: "esc", label: "back" },
+          { shortcut: "enter", label: t("confirm") },
+          { shortcut: "esc", label: t("back") },
         ]}
       />
     </box>

@@ -6,7 +6,7 @@
 
 **WOPPS** is the terminal and desktop agent from UF0RS STUDIO. It opens a selected project and provides an interactive TUI for chatting with a model, reviewing its actions, inspecting file changes, and reading command output. Dark forest theme, an ASCII bunny, a slash-command palette, and keyboard and mouse controls.
 
-Current version: **0.3.34**.
+Current version: **0.3.35**.
 
 Built-in montage: **`/montage`** turns a single sentence into a finished MP4 — scenes, neural voice, music, SFX, subtitles, and render. Details in [docs/MONTAGE.md](docs/MONTAGE.md).
 
@@ -24,7 +24,12 @@ Built-in montage: **`/montage`** turns a single sentence into a finished MP4 —
 
 ## Agent identity
 
-Inside a session every connected model knows exactly one thing: it is the **WOPPS agent** by UF0RS STUDIO. The system prompt carries a `# Your Identity` block that explicitly forbids naming models, providers, or other harnesses. Asked "who are you and how do you work?", the agent answers about WOPPS — not about "MiMo-V2.6-Flash from provider so-and-so".
+Inside a session every connected model knows exactly one thing: it is the **WOPPS agent** by UF0RS STUDIO. The `# Your Identity` block in the system prompt forbids naming models, providers or other harnesses (Claude, ChatGPT, GPT, Gemini) — however the question is phrased, the answer is always about WOPPS. The same block lists what the agent can do and who built it:
+
+- creator — **Vlad** (UF0RS STUDIO); his second name is unknown and is never invented;
+- Telegram channel — **@HSIIHprime**, the creator's personal Telegram — **@uf0rs**;
+- GitHub — [github.com/uf0rs](https://github.com/uf0rs);
+- website — [uf0rs.studio](https://uf0rs.studio/).
 
 ## Installation
 
@@ -132,7 +137,9 @@ After you connect OpenRouter, WOPPS refreshes the model list from OpenRouter's c
 
 Settings, state, and conversation history are stored locally under `~/.uf0rs` (Windows: `%USERPROFILE%\.uf0rs`). Prompts, file contents, and command results are sent to the selected model when needed to answer.
 
-The integrated TUI currently has English labels; Russian and French localization from the previous interface has not yet been ported.
+The TUI is fully localized: `/language` (or `/lang`) switches the whole interface instantly between English, Russian and French. The choice is stored in `~/.uf0rs/uf0rs/interface.json` and applied on the next start. The model still answers in the language of your prompt regardless of the interface language.
+
+Updates are checked automatically: WOPPS compares the installed version with the latest [GitHub Releases](https://github.com/uf0rs/wopps-agent/releases) entry every 10 minutes. When a newer version exists, a banner on the home screen offers to update and `/update` opens the update dialog — you decide whether to install or skip. Updates are never installed on their own.
 
 ## Development
 

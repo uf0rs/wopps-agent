@@ -1,14 +1,14 @@
 import { Global } from "@uf0rs/util/global"
 import { AppProcess } from "@uf0rs/util/process"
 import { EffectFlock } from "@uf0rs/util/effect-flock"
-import { UF0RS_ARTIFACT, UF0RS_CHANNEL, UF0RS_LOCAL, UF0RS_VERSION } from "../version"
+import { UF0RS_ARTIFACT, UF0RS_CHANNEL, UF0RS_VERSION } from "../version"
 import { Context, Duration, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect"
 import { ChildProcess } from "effect/process"
 import { parse, type ParseError } from "jsonc-parser"
 import path from "node:path"
 import { stripVTControlCharacters } from "node:util"
 import { RetainedImage } from "./retained-image"
-import { action, parseReleaseVersion, type Policy } from "./updater-action"
+import { action, compareReleases, parseReleaseVersion, type Policy } from "./updater-action"
 import { errorMessage } from "../util/error"
 import { diagnose, updateApp } from "../../../../../src/installer.js"
 
@@ -217,13 +217,12 @@ const make = Effect.gen(function* () {
     )
   })
 
-  // An installed standalone executable reports its install manifest; a source checkout has none.
+  // An installed standalone executable reports its install manifest; a source checkout, a
+  // package-manager install or a plain copy of the binary does not point at this executable.
   const standalone = Effect.fnUntraced(function* () {
-    const report = yield* Effect.tryPromise({
-      try: () => diagnose(),
-      catch: () => undefined,
-    })
-    return report?.installed === true
+    const report = yield* Effect.promise(() => diagnose().catch(() => undefined))
+    if (!report?.installed) return false
+    return path.resolve(report.executable) === executable
   })
 
   const method = Effect.fnUntraced(function* () {
@@ -426,7 +425,9 @@ const make = Effect.gen(function* () {
   })
 
   const latest = (selected?: Method) =>
-    (selected ? Effect.succeed(Option.some(selected)) : method().pipe(Effect.map(Option.fromNullable))).pipe(
+    (selected
+      ? Effect.succeed(Option.some(selected))
+      : method().pipe(Effect.map((value) => (value === undefined ? Option.none() : Option.some(value))))).pipe(
       Effect.flatMap((choice) =>
         Option.match(choice, {
           onNone: () => Effect.fail(new Error("Could not detect the installation method.")),
@@ -656,6 +657,11 @@ const make = Effect.gen(function* () {
       current,
       latest: version,
     })
+    // The repository can briefly serve an older tag than the installed build: never offer a downgrade.
+    if (compareReleases(version, current) < 0) {
+      yield* Effect.logInfo("update check done", { action: "already-newer", current, latest: version })
+      return undefined
+    }
     const next = action(current, version, policy)
     if (next === "none") {
       yield* Effect.logInfo("update check done", { action: "up-to-date" })
@@ -698,7 +704,9 @@ const make = Effect.gen(function* () {
     const version = yield* latest(detected)
     if (!parseReleaseVersion(version)) return yield* Effect.fail(new Error(`Invalid version: ${version}`))
     const current = yield* Ref.get(installedVersion)
-    if (action(current, version, "auto") === "none") {
+    // An older tag than the installed build is not an update, only a rollback.
+    const outdated = compareReleases(version, current) > 0
+    if (!outdated || action(current, version, "auto") === "none") {
       // An earlier check may have installed the update while this client is still running.
       return action(UF0RS_VERSION, current, "auto") === "none"
         ? undefined

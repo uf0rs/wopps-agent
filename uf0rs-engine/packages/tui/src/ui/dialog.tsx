@@ -20,6 +20,7 @@ import { useToast } from "./toast"
 import { useClipboard } from "../context/clipboard"
 import { useConfig, useNewDesigns } from "../config"
 import { copy, copyOnSelectRelease } from "../util/selection"
+import { t } from "../i18n"
 
 export type DialogSize = "medium" | "large" | "xlarge"
 
@@ -348,7 +349,7 @@ function init() {
     commands: [
       {
         bind: "escape",
-        title: "Close dialog",
+        title: t("Close dialog"),
         group: "Dialog",
         run: () => {
           if (renderer.getSelection()) {
@@ -363,7 +364,7 @@ function init() {
       },
       {
         bind: "ctrl+c",
-        title: "Close dialog",
+        title: t("Close dialog"),
         group: "Dialog",
         run: () => {
           if (renderer.getSelection()) {

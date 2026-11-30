@@ -25,6 +25,7 @@ import { useRoute } from "./route"
 import { useData } from "./data"
 import { usePermission } from "./permission"
 import { useLocation } from "./location"
+import { t } from "../i18n"
 import { parse } from "../util/model"
 
 export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
@@ -101,7 +102,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           if (!agents().some((agent) => agent.id === id))
             return toast.show({
               variant: "warning",
-              message: `Agent not found: ${id}`,
+              message: `${t("Agent not found")}: ${id}`,
               duration: 3000,
             })
           batch(() => {
@@ -399,8 +400,8 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           const value = currentSelection()
           if (!value) {
             return {
-              provider: "Set up an AI provider",
-              model: "Choose a model",
+              provider: t("Set up an AI provider"),
+              model: t("Choose a model"),
               reasoning: false,
             }
           }
@@ -408,7 +409,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           const info = models()?.find((item) => item.providerID === value.providerID && item.id === value.modelID)
           return {
             provider: provider?.name ?? value.providerID,
-            model: info?.name ?? `${value.modelID} (unavailable)`,
+            model: info?.name ?? `${value.modelID} ${t("(unavailable)")}`,
             reasoning: (info?.variants?.length ?? 0) !== 0,
           }
         }),
@@ -429,7 +430,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
           if (!favorites.length) {
             toast.show({
               variant: "info",
-              message: "Add a favorite model to use this shortcut",
+              message: t("Add a favorite model to use this shortcut"),
               duration: 3000,
             })
             return

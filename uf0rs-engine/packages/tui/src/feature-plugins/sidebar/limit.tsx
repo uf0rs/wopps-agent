@@ -4,6 +4,7 @@ import { TextAttributes } from "@opentui/core"
 import { useUsageLimits } from "../../component/usage"
 import { useLocal } from "../../context/local"
 import { formatDollars, usageLevel } from "../../util/usage-limits"
+import { t } from "../../i18n"
 
 /** What the workspace's limits leave for the selected model; hidden when no limit applies to it. */
 export function SidebarLimit(props: { context: Plugin.Context }) {
@@ -26,10 +27,10 @@ export function SidebarLimit(props: { context: Plugin.Context }) {
       {(value) => (
         <box gap={0}>
           <text fg={theme.hue.accent[200]} attributes={TextAttributes.BOLD}>
-            LIMIT
+            {t("LIMIT")}
           </text>
           <box flexDirection="row" justifyContent="space-between" gap={1} minWidth={0}>
-            <text fg={theme.text.muted}>remaining</text>
+            <text fg={theme.text.muted}>{t("remaining")}</text>
             <text fg={value().danger ? theme.text.feedback.error.base : theme.text.base}>
               {formatDollars(value().left)}
             </text>

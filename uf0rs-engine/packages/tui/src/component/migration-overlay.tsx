@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount, Show } from "solid-js"
 import { useClient } from "../context/client"
 import { useTheme } from "../context/theme"
+import { t } from "../i18n"
 import { SplitBorder } from "../ui/border"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
@@ -30,7 +31,7 @@ export function MigrationOverlay() {
       setProgress(undefined)
       toast.show({
         variant: "error",
-        title: "Data migration failed",
+        title: t("Data migration failed"),
         message: errorMessage(error),
         duration: 10_000,
       })

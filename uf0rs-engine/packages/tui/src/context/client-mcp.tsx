@@ -7,6 +7,7 @@ import { useLocation } from "./location"
 import { useRoute } from "./route"
 import { useSessionTabs } from "./session-tabs"
 import { useSessionTerminals } from "./session-terminals"
+import { t } from "../i18n"
 
 // Serves TUI tools to the server as the client MCP server "tui", so the model sees them as `tui_<tool>`.
 export function ClientMcp() {
@@ -22,7 +23,7 @@ export function ClientMcp() {
   const openTerminal = async (calledBy: string | undefined) => {
     const result = await terminalFor(calledBy)
     if (typeof result !== "string") return result
-    return { content: [{ type: "text" as const, text: `Opened terminal ${result}` }] }
+    return { content: [{ type: "text" as const, text: `${t("Opened terminal")} ${result}` }] }
   }
 
   const writeTerminal = async (calledBy: string | undefined, text: unknown) => {
@@ -30,16 +31,16 @@ export function ClientMcp() {
     const result = await terminalFor(calledBy)
     if (typeof result !== "string") return result
     terminals.write(result, new TextEncoder().encode(text))
-    return { content: [{ type: "text" as const, text: `Wrote to terminal ${result}` }] }
+    return { content: [{ type: "text" as const, text: `${t("Wrote to terminal")} ${result}` }] }
   }
 
   // Resolves the terminal open_terminal shows (selected, else newest, else a new one), or a tool failure.
   const terminalFor = async (calledBy: string | undefined) => {
-    if (!calledBy) return failure("Unknown session")
+    if (!calledBy) return failure(t("Unknown session"))
     if (!data.session.get(calledBy)) await data.session.sync(calledBy).catch(() => undefined)
-    if (!data.session.get(calledBy)) return failure("Unknown session")
+    if (!data.session.get(calledBy)) return failure(t("Unknown session"))
     await terminals.checked()
-    if (!terminals.available()) return failure("This server does not support terminals")
+    if (!terminals.available()) return failure(t("This server does not support terminals"))
     const root = data.session.root(calledBy)
     const routed = route.data.type === "session" ? route.data.sessionID : undefined
     // Terminal panes render for the routed session; tabs hold root sessions, which become routed when selected.
@@ -49,7 +50,7 @@ export function ClientMcp() {
         : tabs.enabled() && tabs.tabs().some((tab) => tab.sessionID === root)
           ? root
           : undefined
-    if (!target) return failure("session not open in this TUI")
+    if (!target) return failure(t("session not open in this TUI"))
     if (!data.session.get(target)) await data.session.sync(target).catch(() => undefined)
     await terminals.refresh(target)
     // The agent opened it, so don't move the user's keyboard focus into a live shell.

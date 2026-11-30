@@ -7,6 +7,7 @@ import { createTimelineAnchors } from "../../../routes/session/anchors"
 import { TextPart } from "../../../routes/session/message-parts"
 import { context } from "../../../routes/session/render-context"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 import type { Story } from "./index"
 
 const text = `Click, double-click, drag, right-click, or Ctrl/Shift+click the links below.
@@ -48,19 +49,19 @@ function LinkClicksStory(props: { context: Plugin.Context }) {
     commands: [
       {
         bind: "escape",
-        title: "Back to storybook",
+        title: t("Back to storybook"),
         group: "Storybook",
         run: () => props.context.ui.router.navigate({ type: "plugin", name: "storybook" }),
       },
       {
         bind: "w",
-        title: "Toggle narrow width",
+        title: t("Toggle narrow width"),
         group: "Storybook",
         run: () => setNarrow((value) => !value),
       },
       {
         bind: "m",
-        title: "Toggle markdown mode",
+        title: t("Toggle markdown mode"),
         group: "Storybook",
         run: () => setMarkdownMode((mode) => (mode === "rendered" ? "source" : "rendered")),
       },
@@ -106,12 +107,12 @@ function LinkClicksStory(props: { context: Plugin.Context }) {
       </context.Provider>
       <StoryFooter
         context={props.context}
-        title="storybook / Link clicks"
-        details={[`${width()} cols`, markdownMode()]}
+        title={t("storybook / Link clicks")}
+        details={[`${width()} ${t("cols")}`, markdownMode()]}
         controls={[
-          { shortcut: "w", label: "narrow/full width" },
-          { shortcut: "m", label: "rendered/source" },
-          { shortcut: "esc", label: "back" },
+          { shortcut: "w", label: t("narrow/full width") },
+          { shortcut: "m", label: t("rendered/source") },
+          { shortcut: "esc", label: t("back") },
         ]}
       />
     </box>

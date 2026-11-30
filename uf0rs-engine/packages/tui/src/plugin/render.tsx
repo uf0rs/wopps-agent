@@ -20,6 +20,7 @@ import { contains, emptySlotted, type Claim } from "./structure"
 import { useRoute } from "../context/route"
 import { useToast } from "../ui/toast"
 import { errorMessage } from "../util/error"
+import { t } from "../i18n"
 import { usePlugin } from "./context"
 
 // Contain render-time plugin crashes: a throwing slot or route must not take
@@ -34,8 +35,8 @@ function PluginBoundary(props: ParentProps<{ id: string; where: string }>) {
         onMount(() =>
           toast.show({
             variant: "error",
-            title: "Plugin",
-            message: `${props.id} crashed in ${props.where}: ${errorMessage(error)}`,
+            title: t("Plugin"),
+            message: `${props.id} ${t("crashed in")} ${props.where}: ${errorMessage(error)}`,
           }),
         )
         return null

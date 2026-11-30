@@ -2,6 +2,7 @@ import { Plugin } from "@uf0rs/plugin/tui"
 import { useTerminalDimensions } from "@opentui/solid"
 import { createSignal, For, type JSX } from "solid-js"
 import { StoryFooter } from "./footer"
+import { t } from "../../../i18n"
 import { mermanLayoutsStory } from "./merman-layouts"
 import { sessionTabsStory } from "./session-tabs"
 import { sessionLocationMissingStory } from "./session-location-missing"
@@ -36,7 +37,7 @@ function Commands(props: { context: Plugin.Context }) {
     commands: [
       {
         id: "app.storybook",
-        title: "Open storybook",
+        title: t("Open storybook"),
         group: "Debug",
         palette: true,
         run() {
@@ -46,7 +47,7 @@ function Commands(props: { context: Plugin.Context }) {
       },
       ...stories.map((story) => ({
         id: `app.storybook.${story.id}`,
-        title: `Storybook: ${story.title}`,
+        title: `Storybook: ${t(story.title)}`,
         group: "Debug",
         palette: true as const,
         run() {
@@ -70,7 +71,7 @@ function StorybookIndex(props: { context: Plugin.Context }) {
     commands: [
       {
         bind: "escape",
-        title: "Back home",
+        title: t("Back home"),
         group: "Storybook",
         run() {
           props.context.ui.router.navigate({ type: "home" })
@@ -78,25 +79,25 @@ function StorybookIndex(props: { context: Plugin.Context }) {
       },
       {
         bind: "up,k",
-        title: "Previous story",
+        title: t("Previous story"),
         group: "Storybook",
         run: () => setSelected((current) => (current + stories.length - 1) % stories.length),
       },
       {
         bind: "down,j",
-        title: "Next story",
+        title: t("Next story"),
         group: "Storybook",
         run: () => setSelected((current) => (current + 1) % stories.length),
       },
       {
         bind: "return",
-        title: "Open story",
+        title: t("Open story"),
         group: "Storybook",
         run: () => open(stories[selected()]),
       },
       ...stories.map((story, index) => ({
         bind: String(index + 1),
-        title: `Open ${story.title}`,
+        title: `${t("Open")} ${t(story.title)}`,
         group: "Storybook",
         run: () => open(story),
       })),
@@ -111,14 +112,14 @@ function StorybookIndex(props: { context: Plugin.Context }) {
       backgroundColor={theme.background.base}
     >
       <box paddingTop={2} paddingLeft={2} flexDirection="column">
-        <text fg={theme.text.base}>storybook</text>
-        <text fg={theme.text.muted}>fixture-driven simulations of production components</text>
+        <text fg={theme.text.base}>{t("storybook")}</text>
+        <text fg={theme.text.muted}>{t("fixture-driven simulations of production components")}</text>
         <box height={1} />
         <For each={stories}>
           {(story, index) => (
             <text fg={index() === selected() ? theme.text.base : theme.text.muted}>
               {index() === selected() ? "› " : "  "}
-              {index() + 1} {story.title}
+              {index() + 1} {t(story.title)}
             </text>
           )}
         </For>
@@ -126,11 +127,11 @@ function StorybookIndex(props: { context: Plugin.Context }) {
       <box flexGrow={1} />
       <StoryFooter
         context={props.context}
-        title="storybook"
+        title={t("storybook")}
         controls={[
-          { shortcut: "↑/↓", label: "select" },
-          { shortcut: "enter", label: "open" },
-          { shortcut: "esc", label: "home" },
+          { shortcut: "↑/↓", label: t("select") },
+          { shortcut: "enter", label: t("open") },
+          { shortcut: "esc", label: t("home") },
         ]}
       />
     </box>

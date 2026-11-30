@@ -7,6 +7,7 @@ import { useRoute } from "../context/route"
 import { useSessionTabs } from "../context/session-tabs"
 import { useTheme } from "../context/theme"
 import { withTimestampedFallback } from "@uf0rs/util/session-title-fallback"
+import { t } from "../i18n"
 import { Locale } from "../util/locale"
 
 /**
@@ -23,10 +24,10 @@ export function TopBar(props: { navCollapsed: boolean; onToggleNav: () => void }
 
   const session = createMemo(() => (route.data.type === "session" ? data.session.get(route.data.sessionID) : undefined))
   const title = createMemo(() => {
-    if (route.data.type === "home") return "new session"
+    if (route.data.type === "home") return t("new session")
     if (route.data.type === "plugin") return route.data.name
     const value = session()
-    return value ? withTimestampedFallback(value) : "session"
+    return value ? withTimestampedFallback(value) : t("session")
   })
   const position = createMemo(() => {
     const list = tabs.tabs()

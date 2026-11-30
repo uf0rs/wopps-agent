@@ -42,6 +42,7 @@ import { stringWidth } from "../../util/string-width"
 import { parseFileLineRange, stripFileLineRange } from "../../prompt/parse"
 import { moveSelection, reconcileSelectionWindow, revealSelectionOffset } from "../../ui/select-controller"
 import { directoryAutocomplete, slashArgumentAutocomplete } from "../../prompt/directory-completion"
+import { t } from "../../i18n"
 
 export type AutocompleteRef = {
   onInput: (value: string) => void
@@ -689,48 +690,48 @@ export function Autocomplete(props: {
     commands: [
       {
         id: "prompt.autocomplete.prev",
-        title: "Previous autocomplete item",
-        group: "Autocomplete",
+        title: t("Previous autocomplete item"),
+        group: t("Autocomplete"),
         run() {
           move(-1)
         },
       },
       {
         id: "prompt.autocomplete.next",
-        title: "Next autocomplete item",
-        group: "Autocomplete",
+        title: t("Next autocomplete item"),
+        group: t("Autocomplete"),
         run() {
           move(1)
         },
       },
       {
         id: "prompt.autocomplete.hide",
-        title: "Hide autocomplete",
-        group: "Autocomplete",
+        title: t("Hide autocomplete"),
+        group: t("Autocomplete"),
         run() {
           hide()
         },
       },
       {
         id: "prompt.clear",
-        title: "Dismiss autocomplete",
-        group: "Autocomplete",
+        title: t("Dismiss autocomplete"),
+        group: t("Autocomplete"),
         run() {
           hide(true)
         },
       },
       {
         id: "prompt.autocomplete.select",
-        title: "Select autocomplete item",
-        group: "Autocomplete",
+        title: t("Select autocomplete item"),
+        group: t("Autocomplete"),
         run() {
           select()
         },
       },
       {
         id: "prompt.autocomplete.complete",
-        title: "Complete autocomplete item",
-        group: "Autocomplete",
+        title: t("Complete autocomplete item"),
+        group: t("Autocomplete"),
         run() {
           const selected = options()[store.selected]
           if (selected?.isDirectory) {
@@ -743,8 +744,8 @@ export function Autocomplete(props: {
       },
       {
         id: "prompt.autocomplete.destructive",
-        title: "Confirm autocomplete action",
-        group: "Autocomplete",
+        title: t("Confirm autocomplete action"),
+        group: t("Autocomplete"),
         bind: "ctrl+d",
         run: triggerDestructive,
       },
@@ -855,15 +856,15 @@ export function Autocomplete(props: {
   const scrollAcceleration = createMemo(() => getScrollAcceleration(config))
   const emptyMessage = createMemo(() => {
     const fileSearch = visibleFiles()
-    if (store.visible === "command") return "No matching commands"
+    if (store.visible === "command") return t("No matching commands")
     if (store.visible === "directory") {
-      if (files.loading) return "Searching…"
-      if (fileSearch.failed) return "Could not search directories. Keep typing to try again."
-      return "No matching directories"
+      if (files.loading) return t("Searching…")
+      if (fileSearch.failed) return t("Could not search directories. Keep typing to try again.")
+      return t("No matching directories")
     }
-    if (files.loading) return "Searching…"
-    if (fileSearch.failed) return "Could not search files. Keep typing to try again."
-    return "No matching files, agents, or references"
+    if (files.loading) return t("Searching…")
+    if (fileSearch.failed) return t("Could not search files. Keep typing to try again.")
+    return t("No matching files, agents, or references")
   })
   const emptyError = createMemo(() => store.visible === "reference" && !files.loading && visibleFiles().failed)
   // The scrollbox paints this under the classic design; new designs paint it per row.
@@ -924,7 +925,7 @@ export function Autocomplete(props: {
             const destructive = () => option().destructive
             const label = () => {
               const kind = option().kind
-              return kind ? labels[kind] : undefined
+              return kind ? t(labels[kind]) : undefined
             }
             const contentWidth = () => {
               const text = label()

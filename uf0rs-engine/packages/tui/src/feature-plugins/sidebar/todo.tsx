@@ -2,6 +2,7 @@ import { Plugin } from "@uf0rs/plugin/tui"
 import { createMemo, For, Show } from "solid-js"
 import { TextAttributes } from "@opentui/core"
 import { TodoItem } from "../../component/todo-item"
+import { t } from "../../i18n"
 import { sessionTodos } from "../../util/todo"
 
 export function SidebarTodo(props: { context: Plugin.Context; sessionID: string }) {
@@ -35,7 +36,7 @@ export function SidebarTodo(props: { context: Plugin.Context; sessionID: string 
             <text fg={theme.text.muted}>{view.open ? "▾" : "▸"}</text>
           </Show>
           <text fg={theme.hue.accent[200]} attributes={TextAttributes.BOLD}>
-            TASKS
+            {t("TASKS")}
             <Show when={list().length > 2 && !view.open}>
               <span style={{ fg: theme.text.muted }}> ({remaining()})</span>
             </Show>

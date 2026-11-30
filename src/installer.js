@@ -376,7 +376,11 @@ function pathContains(pathValue, entry, platform) {
 export async function diagnose({ paths = getInstallPaths(), platform = process.platform, pathValue = process.env.PATH || "" } = {}) {
   const manifest = await readManifest(paths);
   const binary = await fs.stat(paths.executable).catch(() => null);
-  const settingsPath = path.join(os.homedir(), ".uf0rs", "config.json");
+  // Current builds write uf0rs.json; older ones still read config.json.
+  const settingsPath = await fs
+    .access(path.join(os.homedir(), ".uf0rs", "uf0rs.json"))
+    .then(() => path.join(os.homedir(), ".uf0rs", "uf0rs.json"))
+    .catch(() => path.join(os.homedir(), ".uf0rs", "config.json"));
   const settings = await fs.stat(settingsPath).catch(() => null);
   return {
     version,

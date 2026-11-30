@@ -1,4 +1,5 @@
 import { DialogSelect, type DialogSelectRef } from "../ui/dialog-select"
+import { t } from "../i18n"
 import { useThemes } from "../context/theme"
 import { useDialog } from "../ui/dialog"
 import { onCleanup } from "solid-js"
@@ -23,9 +24,9 @@ export function DialogThemeList(props: { onClose?: () => void }) {
 
   return (
     <DialogSelect
-      title="Themes"
+      title={t("Themes")}
       searchInTitle
-      titlePlaceholder="Search themes"
+      titlePlaceholder={t("Search themes")}
       options={options}
       current={initial}
       onCancel={props.onClose}
