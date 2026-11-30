@@ -7,6 +7,7 @@ import SidebarLimit from "../feature-plugins/sidebar/limit"
 import SidebarMcp from "../feature-plugins/sidebar/mcp"
 import SidebarTodo from "../feature-plugins/sidebar/todo"
 import DiffViewer from "../feature-plugins/system/diff-viewer"
+import Dashboard from "../feature-plugins/system/dashboard"
 import Notifications from "../feature-plugins/system/notifications"
 import Plugins from "../feature-plugins/system/plugins"
 import Storybook from "../feature-plugins/system/storybook"
@@ -32,4 +33,5 @@ export const builtins = [
   // normal launches and register it only for UF0RS_STORY runs.
   ...(process.env.UF0RS_STORY ? [Storybook] : []),
   DiffViewer,
+  Dashboard,
 ]
