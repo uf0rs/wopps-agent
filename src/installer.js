@@ -144,7 +144,9 @@ async function updateShellPath(entry, operation, platform = process.platform, { 
 async function buildFromSource(sourceDir) {
   const script = path.join(sourceDir, "scripts", "build-cli.js");
   await fs.access(script);
-  const nodeExecutable = process.pkg ? "node" : process.execPath;
+  // A standalone build must hand the script to a real Node.js: process.execPath is WOPPS
+  // itself (pkg or Bun), which would treat the script path as a project directory.
+  const nodeExecutable = /node(?:\.exe)?$/i.test(process.execPath) ? process.execPath : "node";
   const result = spawnSync(nodeExecutable, [script], { cwd: sourceDir, stdio: "inherit", windowsHide: true });
   if (result.error) throw new Error(`Could not build WOPPS. Node.js 22+ is required for updates: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`WOPPS build failed with exit code ${result.status}.`);
