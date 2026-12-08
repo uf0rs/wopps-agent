@@ -1,0 +1,222 @@
+import { createSignal } from "solid-js"
+import {
+  defaultVoiceEngineFactory,
+  isVoiceSupported,
+  type EngineEvent,
+  type VoiceEngineFactory,
+  type VoiceEngineHandle,
+} from "./engine"
+import type { VoiceModes } from "./routing"
+
+export type VoicePhase = "off" | "starting" | "listening" | "error"
+
+const [voicePhase, setVoicePhase] = createSignal<VoicePhase>("off")
+const [voiceModes, setVoiceModes] = createSignal<VoiceModes>({ text: false, commands: false })
+const [voiceLanguage, setVoiceLanguage] = createSignal("")
+const [voiceError, setVoiceError] = createSignal("")
+const [voiceLastPhrase, setVoiceLastPhrase] = createSignal("")
+
+type VoiceSink = (event: EngineEvent) => void
+
+const READY_TIMEOUT = 20_000
+const MAX_RESTARTS = 3
+const TEST_TIMEOUT = 20_000
+
+let sink: VoiceSink | undefined
+let persist: ((modes: VoiceModes) => void) | undefined
+let factory: VoiceEngineFactory = defaultVoiceEngineFactory
+let engine: VoiceEngineHandle | undefined
+let readyTimer: ReturnType<typeof setTimeout> | undefined
+let retryTimer: ReturnType<typeof setTimeout> | undefined
+let restarts = 0
+let testResolve: ((phrase: string | undefined) => void) | undefined
+let testTimer: ReturnType<typeof setTimeout> | undefined
+
+/** Receives engine events after routing decisions; registered by the TUI plugin. */
+export function setVoiceSink(next: VoiceSink | undefined): void {
+  sink = next
+}
+
+/** Removes a sink only when it is still the active one, so plugin reloads cannot clear a newer sink. */
+export function clearVoiceSink(handler: VoiceSink): void {
+  if (sink === handler) sink = undefined
+}
+
+/** Persists mode changes through the plugin storage store. */
+export function bindVoicePersistence(next: ((modes: VoiceModes) => void) | undefined): void {
+  persist = next
+}
+
+/** Replaces the engine implementation; used by tests to run without a microphone. */
+export function setVoiceEngineFactory(next: VoiceEngineFactory | undefined): void {
+  factory = next ?? defaultVoiceEngineFactory
+}
+
+/** Loads persisted modes without starting the microphone; the plugin starts it after mounting. */
+export function initVoiceModes(modes: VoiceModes): void {
+  setVoiceModes(modes)
+}
+
+export function startVoice(): void {
+  if (voicePhase() === "starting" || voicePhase() === "listening") return
+  if (!isVoiceSupported()) {
+    setVoicePhase("error")
+    setVoiceError("unsupported")
+    return
+  }
+  restarts = 0
+  spawnVoice()
+}
+
+export function stopVoice(): void {
+  clearTimers()
+  restarts = 0
+  finishTest(undefined)
+  setVoicePhase("off")
+  setVoiceLanguage("")
+  engine?.stop()
+  engine = undefined
+}
+
+/** Applies new modes, persists them and keeps the microphone in sync with them. */
+export function applyVoiceModes(next: VoiceModes): VoiceModes {
+  setVoiceModes(next)
+  persist?.(next)
+  if (next.text || next.commands) startVoice()
+  else stopVoice()
+  return next
+}
+
+export function setVoiceMode(kind: keyof VoiceModes, value: boolean): VoiceModes {
+  const current = voiceModes()
+  const next: VoiceModes =
+    kind === "text" ? { text: value, commands: current.commands } : { text: current.text, commands: value }
+  return applyVoiceModes(next)
+}
+
+/**
+ * Arms a one-shot microphone test: the next recognized phrase resolves the promise, a rejection
+ * or the timeout resolves it with undefined, and the result never reaches the prompt. When no
+ * mode is active the engine started for the test is stopped again afterwards.
+ */
+export function armVoiceTest(ms = TEST_TIMEOUT): Promise<string | undefined> {
+  finishTest(undefined)
+  return new Promise((resolve) => {
+    testResolve = resolve
+    testTimer = setTimeout(() => finishTest(undefined), ms)
+    if (voicePhase() === "off" || voicePhase() === "error") startVoice()
+  })
+}
+
+function finishTest(phrase: string | undefined): void {
+  if (!testResolve) return
+  if (testTimer) {
+    clearTimeout(testTimer)
+    testTimer = undefined
+  }
+  const resolve = testResolve
+  testResolve = undefined
+  resolve(phrase)
+}
+
+function spawnVoice(): void {
+  if (readyTimer) {
+    clearTimeout(readyTimer)
+    readyTimer = undefined
+  }
+  setVoicePhase("starting")
+  engine = factory({ onEvent: handleEvent, onExit: handleExit })
+  engine.start()
+  readyTimer = setTimeout(() => {
+    readyTimer = undefined
+    if (voicePhase() !== "starting") return
+    setVoicePhase("error")
+    setVoiceError("Speech engine did not start")
+    engine?.stop()
+    engine = undefined
+  }, READY_TIMEOUT)
+}
+
+function handleEvent(event: EngineEvent): void {
+  switch (event.type) {
+    case "ready":
+      restarts = 0
+      if (readyTimer) {
+        clearTimeout(readyTimer)
+        readyTimer = undefined
+      }
+      setVoiceLanguage(event.language)
+      setVoiceError("")
+      setVoicePhase("listening")
+      return
+    case "error":
+      setVoiceError(event.message)
+      setVoicePhase("error")
+      return
+    case "result":
+      setVoiceLastPhrase(event.text)
+      if (testResolve) {
+        finishTest(event.text)
+        return
+      }
+      sink?.(event)
+      return
+    case "rejected":
+      if (testResolve) {
+        finishTest(undefined)
+        return
+      }
+      sink?.(event)
+      return
+  }
+}
+
+function handleExit(code: number | null, stderr: string): void {
+  // A deliberate stop or an already reported failure owns the state; nothing to recover here.
+  if (voicePhase() === "off" || voicePhase() === "error") return
+  if (restarts < MAX_RESTARTS) {
+    restarts += 1
+    setVoicePhase("starting")
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined
+      spawnVoice()
+    }, restarts * 1000)
+    return
+  }
+  setVoicePhase("error")
+  setVoiceError(describeExit(code, stderr))
+}
+
+function describeExit(code: number | null, stderr: string): string {
+  const detail = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .pop()
+  return detail ? `Speech engine exited: ${detail}` : `Speech engine exited (code ${code ?? "unknown"})`
+}
+
+function clearTimers(): void {
+  if (readyTimer) {
+    clearTimeout(readyTimer)
+    readyTimer = undefined
+  }
+  if (retryTimer) {
+    clearTimeout(retryTimer)
+    retryTimer = undefined
+  }
+}
+
+/** Restores every signal to its default; test-only. */
+export function resetVoiceState(): void {
+  stopVoice()
+  sink = undefined
+  persist = undefined
+  factory = defaultVoiceEngineFactory
+  setVoiceModes({ text: false, commands: false })
+  setVoiceLanguage("")
+  setVoiceError("")
+  setVoiceLastPhrase("")
+}
+
+export { voicePhase, voiceModes, voiceLanguage, voiceError, voiceLastPhrase }

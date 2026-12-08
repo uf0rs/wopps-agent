@@ -21,6 +21,7 @@ Built-in montage: **`/montage`** turns a single sentence into a finished MP4 —
 - **Skills, MCP and more** — reusable skills, MCP servers and their resources, document artifacts, reminders and schedules (`schedule_*`).
 - **Computer control** — open and close apps, read the active window, capture the desktop, send keystrokes — through the local UF0RS STUDIO MCP bridge.
 - **Video montage** — `/montage`: brief → storyboard → voice → music → MP4, see below.
+- **Voice** — `/voice`: dictate text and run voice commands with the built-in Windows recognizer; both modes toggle in one menu.
 
 ## Agent identity
 
@@ -91,10 +92,13 @@ uf0rs doctor              Diagnose the installation, PATH, and settings
 uf0rs update              Update WOPPS
 uf0rs uninstall           Uninstall WOPPS
 In the TUI: /language     Choose the interface language
+In the TUI: /voice        Voice input: dictation and commands (Windows)
 In the TUI: /montage      Video mode: brief → scenes → voice → MP4
 ```
 
 Type `/` in the TUI to open the slash-command palette. `/auto_mod` toggles permission prompts for the current run; `/auto_mod on` and `/auto_mod off` set the mode explicitly. `/auto_mode` remains an alias. Automatic approval skips permission prompts for model actions, so enable it only when you trust the requests and selected model.
+
+`/voice` opens a menu with two toggles: **text input** types recognized speech into the prompt (your Enter sends it), and **voice commands** send each phrase immediately as if you had typed it — a spoken slash-command name (for example "reload") runs as `/reload`, anything else is sent as a regular message. The menu also offers a microphone test and a full stop; the modes persist between launches. Recognition runs offline in the Windows built-in engine: one background process, and only while a mode is on. For Russian speech install the Russian speech pack in Windows Settings (Language → options → Speech); the active recognition language is shown in the menu.
 
 ## Video: `/montage`
 
