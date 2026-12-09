@@ -520,6 +520,123 @@ function parseDevices(lines: readonly string[]): readonly AudioDevice[] {
   return []
 }
 
+/** Languages offered in the /voice language menu; Windows reports the installed ones separately. */
+export const commonSpeechLanguages: readonly string[] = [
+  "ru-RU",
+  "en-US",
+  "en-GB",
+  "fr-FR",
+  "de-DE",
+  "es-ES",
+  "it-IT",
+  "pt-BR",
+  "uk-UA",
+  "kk-KZ",
+  "zh-CN",
+  "ja-JP",
+]
+
+export interface LanguageMenuItem {
+  readonly language: string
+  readonly installed: boolean
+}
+
+/** The common language list merged with whatever else Windows has installed (installed wins). */
+export function languageMenuItems(installed: readonly Recognizer[]): readonly LanguageMenuItem[] {
+  const have = new Set(installed.map((recognizer) => recognizer.language))
+  const items: LanguageMenuItem[] = commonSpeechLanguages.map((language) => ({
+    language,
+    installed: have.has(language),
+  }))
+  for (const recognizer of installed) {
+    if (!commonSpeechLanguages.includes(recognizer.language)) {
+      items.push({ language: recognizer.language, installed: true })
+    }
+  }
+  return items
+}
+
+/**
+ * Installs a Windows speech pack for a language. Runs elevated: the helper re-launches itself
+ * with RunAs, so Windows shows one UAC prompt; capability queries also require admin, and the
+ * well-known name is only a first guess — a fallback searches the real capability list.
+ */
+export const speechPackScript = `param([string]$Lang = "")
+$ErrorActionPreference = "Stop"
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+[Console]::OutputEncoding = $utf8
+
+function Emit([hashtable]$payload) {
+  Write-Output (ConvertTo-Json -InputObject $payload -Compress)
+}
+
+if (-not $Lang) {
+  Emit @{ type = "install"; ok = $false; message = "Language code is required" }
+  exit 1
+}
+
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $isAdmin) {
+  try {
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -File \`"" + $PSCommandPath + "\`" -Lang " + $Lang
+    $process = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+    Emit @{ type = "install"; ok = ($process.ExitCode -eq 0); message = ("elevated exit " + $process.ExitCode) }
+  } catch {
+    Emit @{ type = "install"; ok = $false; message = $_.Exception.Message }
+  }
+  exit 0
+}
+
+try {
+  $speech = "Language.Speech~~~" + $Lang + "~0.0.1"
+  try {
+    Add-WindowsCapability -Online -Name $speech -ErrorAction Stop | Out-Null
+  } catch {
+    # The well-known name can differ between builds; ask Windows for the real one.
+    $found = Get-WindowsCapability -Online |
+      Where-Object { $_.Name -like ("*" + $Lang + "*Speech*") -or $_.Name -like ("*Speech*" + $Lang + "*") } |
+      Select-Object -First 1
+    if (-not $found) {
+      $found = Get-WindowsCapability -Online |
+        Where-Object { $_.Name -like ("*" + $Lang + "*") -and $_.Name -notlike "*Font*" -and $_.Name -notlike "*OCR*" -and $_.Name -notlike "*Handwriting*" } |
+        Select-Object -First 1
+    }
+    if (-not $found) { throw }
+    Add-WindowsCapability -Online -Name $found.Name -ErrorAction Stop | Out-Null
+  }
+  # The recognizer registers once the base language basics are present too (best effort).
+  try {
+    Add-WindowsCapability -Online -Name ("Language.Basic~~~" + $Lang + "~0.0.1") -ErrorAction Stop | Out-Null
+  } catch { }
+  Emit @{ type = "install"; ok = $true; message = $speech }
+  exit 0
+} catch {
+  Emit @{ type = "install"; ok = $false; message = $_.Exception.Message }
+  exit 1
+}
+`
+
+export function speechPackScriptPath(): string {
+  return path.join(os.tmpdir(), "uf0rs-voice", "speech-pack.ps1")
+}
+
+export function ensureSpeechPackScript(): string {
+  return writeScriptOnce(speechPackScriptPath(), speechPackScript)
+}
+
+/** Installs the speech pack for a language; resolves after the (possibly UAC-elevated) install. */
+export async function installSpeechLanguage(language: string): Promise<void> {
+  const lines = await runPowerShellOnce(ensureSpeechPackScript(), ["-Lang", language], 30 * 60_000)
+  for (const line of lines) {
+    const parsed = parseJsonLine(line) as Record<string, unknown> | undefined
+    if (parsed?.type === "install") {
+      if (parsed.ok === true) return
+      throw new Error(typeof parsed.message === "string" ? parsed.message : "install failed")
+    }
+  }
+  throw new Error("The installer returned no result")
+}
+
 export class VoiceEngine implements VoiceEngineHandle {
   private child: ChildProcess | undefined
   private buffer = ""

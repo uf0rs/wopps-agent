@@ -6,7 +6,9 @@ import { useTheme } from "../../context/theme"
 import { t, useInterfaceLanguage } from "../../i18n"
 import { DialogSelect, type DialogSelectOption, type DialogSelectRef } from "../../ui/dialog-select"
 import {
+  installSpeechLanguage,
   isVoiceSupported,
+  languageMenuItems,
   probeAudioDevices,
   probeRecognizers,
   setAudioDevice,
@@ -27,7 +29,6 @@ import {
   setVoiceMode,
   startVoice,
   stopVoice,
-  voiceAvailable,
   voiceDevicePref,
   voiceError,
   voiceLangPref,
@@ -158,46 +159,81 @@ function VoiceMenu(props: { context: Plugin.Context }) {
   })
 
   const openLanguageMenu = async () => {
-    let items: readonly Recognizer[] = voiceAvailable()
-    if (items.length === 0) {
-      toast.show({ variant: "info", message: t("Loading…"), duration: 2000 })
-      try {
-        items = await probeRecognizers()
-      } catch (cause) {
-        toast.show({ variant: "error", message: cause instanceof Error ? cause.message : String(cause) })
-        return
-      }
-      if (items.length === 0) {
-        toast.show({ variant: "warning", message: t("No speech recognizers found") })
-        return
-      }
+    toast.show({ variant: "info", message: t("Loading…"), duration: 2000 })
+    let installed: readonly Recognizer[]
+    try {
+      installed = await probeRecognizers()
+    } catch (cause) {
+      toast.show({ variant: "error", message: cause instanceof Error ? cause.message : String(cause) })
+      return
     }
+    const items = languageMenuItems(installed)
     const current = voiceLangPref() || voiceLanguage()
     props.context.ui.dialog.show(() => (
       <DialogSelect
         title={t("Choose the recognition language")}
         renderFilter={false}
         current={current || undefined}
-        options={items.map(
-          (item): DialogSelectOption<string> => ({
-            title: languageLabel(item.language),
-            value: item.language,
-            description: item.language,
-            footer: item.language === voiceLanguage() ? t("active") : "",
-            footerColor: theme.text.feedback.success.base,
-          }),
-        )}
+        options={items.map((item): DialogSelectOption<string> => ({
+          title: languageLabel(item.language),
+          value: item.language,
+          description: item.installed ? item.language : `${item.language} — ${t("not installed")}`,
+          footer: item.installed ? (item.language === voiceLanguage() ? t("active") : "✓") : t("install"),
+          footerColor: item.installed ? theme.text.feedback.success.base : theme.text.feedback.info.base,
+        }))}
         onSelect={(option) => {
-          applyVoiceLang(option.value)
-          props.context.ui.dialog.clear()
-          toast.show({
-            variant: "success",
-            message: `${t("Recognition language: ")}${languageLabel(option.value)}`,
-            duration: 4000,
-          })
+          const item = items.find((entry) => entry.language === option.value)
+          if (!item) return
+          if (item.installed) {
+            applyVoiceLang(option.value)
+            props.context.ui.dialog.clear()
+            toast.show({
+              variant: "success",
+              message: `${t("Recognition language: ")}${languageLabel(option.value)}`,
+              duration: 4000,
+            })
+            return
+          }
+          void installLanguage(option.value)
         }}
       />
     ))
+  }
+
+  const installLanguage = async (lang: string) => {
+    const label = languageLabel(lang)
+    toast.show({
+      variant: "info",
+      message: `${t("Installing language: ")}${label}. ${t("Confirm the Windows prompt to continue")}`,
+      duration: 15_000,
+    })
+    try {
+      await installSpeechLanguage(lang)
+    } catch (cause) {
+      toast.show({
+        variant: "error",
+        message: `${t("Language installation failed")}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        duration: 10_000,
+      })
+      return
+    }
+    let installed: readonly Recognizer[] = []
+    try {
+      installed = await probeRecognizers()
+    } catch {
+      // The next engine start probes again anyway.
+    }
+    applyVoiceLang(lang)
+    props.context.ui.dialog.clear()
+    if (installed.some((entry) => entry.language === lang)) {
+      toast.show({ variant: "success", message: `${t("Language installed: ")}${label}`, duration: 5000 })
+    } else {
+      toast.show({
+        variant: "warning",
+        message: `${t("Language installed: ")}${label}. ${t("A restart may be required")}`,
+        duration: 10_000,
+      })
+    }
   }
 
   const openMicrophoneMenu = async () => {
