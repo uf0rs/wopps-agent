@@ -1,14 +1,21 @@
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs"
-import { ensureVoiceScript, parseEngineLine, powershellScript, voiceScriptPath } from "../src/voice/engine"
+import { audioDevicesScript, ensureVoiceScript, parseEngineLine, powershellScript, voiceScriptPath } from "../src/voice/engine"
 import { routeTranscript } from "../src/voice/routing"
 
 describe("voice engine protocol", () => {
   test("parses every recognizer event", () => {
-    expect(parseEngineLine('{"type":"ready","language":"ru-RU","display":"Russian"}')).toEqual({
+    expect(parseEngineLine('{"type":"ready","language":"ru-RU","display":"Russian","items":[{"language":"ru-RU","display":"Russian"}]}')).toEqual({
       type: "ready",
       language: "ru-RU",
       display: "Russian",
+      available: [{ language: "ru-RU", display: "Russian" }],
+    })
+    expect(parseEngineLine('{"type":"ready","language":"en-US"}')).toEqual({
+      type: "ready",
+      language: "en-US",
+      display: "en-US",
+      available: [],
     })
     expect(parseEngineLine('{"type":"result","text":"привет","confidence":0.87}')).toEqual({
       type: "result",
@@ -29,6 +36,7 @@ describe("voice engine protocol", () => {
       type: "ready",
       language: "en-US",
       display: "en-US",
+      available: [],
     })
     expect(parseEngineLine('{"type":"result","text":"   "}')).toBeUndefined()
     expect(parseEngineLine('{"type":"result"}')).toBeUndefined()
@@ -43,6 +51,18 @@ describe("voice engine protocol", () => {
     expect(powershellScript).toContain("RecognizeAsync")
     expect(powershellScript).toContain("SetInputToDefaultAudioDevice")
     expect(powershellScript).toContain("UF0RS_VOICE_LANG")
+    expect(powershellScript).toContain("ListOnly")
+    expect(powershellScript).toContain("EndSilenceTimeout")
+    expect(powershellScript).toContain("param(")
+  })
+
+  test("ships an ASCII-only microphone helper with enumeration and default switching", () => {
+    expect([...audioDevicesScript].every((character) => character.charCodeAt(0) < 128)).toBe(true)
+    expect(audioDevicesScript).toContain("IMMDeviceEnumerator")
+    expect(audioDevicesScript).toContain("EnumAudioEndpoints")
+    expect(audioDevicesScript).toContain("SetDefaultEndpoint")
+    expect(audioDevicesScript).toContain("PolicyConfigClient")
+    expect(audioDevicesScript).toContain("FriendlyNameKey")
   })
 
   test("writes the recognizer script to a stable path", () => {
@@ -115,6 +135,49 @@ describe("voice routing", () => {
     expect(routeTranscript("обычная фраза", { text: true, commands: true }, commands)).toEqual({
       type: "insert",
       text: "обычная фраза",
+    })
+  })
+
+  test("natural phrases resolve to commands through verbs and spoken aliases", () => {
+    const known = new Set(["sessions", "new", "help", "models"])
+    expect(routeTranscript("открой сессии", { text: false, commands: true }, known)).toEqual({
+      type: "command",
+      name: "sessions",
+      input: "",
+    })
+    expect(routeTranscript("покажи список сессий", { text: false, commands: true }, known)).toEqual({
+      type: "command",
+      name: "sessions",
+      input: "",
+    })
+    expect(routeTranscript("открой мне новый чат", { text: false, commands: true }, known)).toEqual({
+      type: "command",
+      name: "new",
+      input: "",
+    })
+    expect(routeTranscript("open help", { text: false, commands: true }, known)).toEqual({
+      type: "command",
+      name: "help",
+      input: "",
+    })
+    expect(routeTranscript("нужно показать модели", { text: true, commands: true }, known)).toEqual({
+      type: "command",
+      name: "models",
+      input: "",
+    })
+    // Unknown words after the verb stay an ordinary message or dictation.
+    expect(routeTranscript("сделай это", { text: false, commands: true }, known)).toEqual({
+      type: "send",
+      text: "сделай это",
+    })
+    expect(routeTranscript("сделай это", { text: true, commands: true }, known)).toEqual({
+      type: "insert",
+      text: "сделай это",
+    })
+    // Aliases never fire for commands that do not exist in this keymap.
+    expect(routeTranscript("открой сессии", { text: false, commands: true }, new Set(["help"]))).toEqual({
+      type: "send",
+      text: "открой сессии",
     })
   })
 })

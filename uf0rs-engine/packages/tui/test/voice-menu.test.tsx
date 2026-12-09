@@ -15,7 +15,9 @@ function fakeEngine() {
     return {
       start: () => {
         starts += 1
-        queueMicrotask(() => handlers?.onEvent({ type: "ready", language: "ru-RU", display: "Fixture" }))
+        queueMicrotask(() =>
+          handlers?.onEvent({ type: "ready", language: "ru-RU", display: "Fixture", available: [] }),
+        )
       },
       stop: () => {
         stops += 1

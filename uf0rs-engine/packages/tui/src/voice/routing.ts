@@ -1,3 +1,5 @@
+import { resolveVoiceIntent } from "./intents"
+
 export interface VoiceModes {
   readonly text: boolean
   readonly commands: boolean
@@ -12,8 +14,9 @@ export type VoiceAction =
 /**
  * Decides how a recognized phrase reaches the prompt, exactly like typed input:
  *
- * - command mode resolves a leading slash (with its arguments) or an exact slash-command name
- *   (matched case-insensitively) as a command; any other phrase is sent as a regular message;
+ * - command mode resolves a leading slash (with its arguments), an exact slash-command name,
+ *   or a natural phrase ("открой сессии" -> /sessions) as a command; any other phrase is sent
+ *   as a regular message;
  * - text mode keeps the phrase as dictation in the input box for review before Enter;
  * - with both modes on, recognized commands run and everything else stays dictation.
  */
@@ -27,6 +30,8 @@ export function routeTranscript(raw: string, modes: VoiceModes, commands: Readon
     }
     const lowered = text.toLowerCase()
     if (commands.has(lowered)) return { type: "command", name: lowered, input: "" }
+    const intent = resolveVoiceIntent(lowered, commands)
+    if (intent) return { type: "command", name: intent, input: "" }
     if (!modes.text) return { type: "send", text }
   }
   return { type: "insert", text }

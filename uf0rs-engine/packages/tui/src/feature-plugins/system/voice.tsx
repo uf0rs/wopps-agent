@@ -5,26 +5,58 @@ import { usePromptRef } from "../../context/prompt"
 import { useTheme } from "../../context/theme"
 import { t, useInterfaceLanguage } from "../../i18n"
 import { DialogSelect, type DialogSelectOption, type DialogSelectRef } from "../../ui/dialog-select"
-import { isVoiceSupported, type EngineEvent } from "../../voice/engine"
+import {
+  isVoiceSupported,
+  probeAudioDevices,
+  probeRecognizers,
+  setAudioDevice,
+  type AudioDevice,
+  type EngineEvent,
+  type Recognizer,
+} from "../../voice/engine"
 import { routeTranscript } from "../../voice/routing"
 import {
   armVoiceTest,
+  applyVoiceDevice,
+  applyVoiceLang,
   applyVoiceModes,
   bindVoicePersistence,
   clearVoiceSink,
-  initVoiceModes,
+  initVoiceState,
   setVoiceSink,
   setVoiceMode,
   startVoice,
   stopVoice,
+  voiceAvailable,
+  voiceDevicePref,
   voiceError,
+  voiceLangPref,
   voiceLanguage,
   voiceLastPhrase,
   voiceModes,
   voicePhase,
+  type VoicePersisted,
 } from "../../voice/state"
 
-type VoicePersisted = { text: boolean; commands: boolean }
+const LANGUAGE_LABELS: Record<string, string> = {
+  "ru-RU": "Русский",
+  "en-US": "English (US)",
+  "en-GB": "English (UK)",
+  "fr-FR": "Français",
+  "de-DE": "Deutsch",
+  "es-ES": "Español",
+  "it-IT": "Italiano",
+  "pt-BR": "Português (BR)",
+  "zh-CN": "中文",
+  "ja-JP": "日本語",
+  "uk-UA": "Українська",
+  "kk-KZ": "Қазақша",
+}
+
+function languageLabel(code: string): string {
+  if (!code) return ""
+  return LANGUAGE_LABELS[code] ?? code
+}
 
 function VoiceStatus() {
   const theme = useTheme()
@@ -57,6 +89,7 @@ function VoiceStatus() {
 
 function VoiceMenu(props: { context: Plugin.Context }) {
   const theme = useTheme().surface("dialog")
+  const toast = props.context.ui.toast
   let select: DialogSelectRef<string> | undefined
 
   const status = createMemo(() => {
@@ -80,6 +113,8 @@ function VoiceMenu(props: { context: Plugin.Context }) {
     const modes = voiceModes()
     const state = (value: boolean) => (value ? t("on") : t("off"))
     const color = (value: boolean) => (value ? theme.text.feedback.success.base : theme.text.muted)
+    const lang = voiceLangPref() || voiceLanguage()
+    const mic = voiceDevicePref()
     return [
       {
         title: t("Voice text input"),
@@ -96,6 +131,20 @@ function VoiceMenu(props: { context: Plugin.Context }) {
         footerColor: color(modes.commands),
       },
       {
+        title: t("Recognition language"),
+        value: "lang",
+        description: languageLabel(lang) || t("automatic"),
+        footer: lang || "",
+        footerColor: theme.text.muted,
+      },
+      {
+        title: t("Microphone"),
+        value: "mic",
+        description: mic ? t("Selected microphone") : t("Windows default microphone"),
+        footer: mic ? "✓" : "",
+        footerColor: theme.text.feedback.success.base,
+      },
+      {
         title: t("Microphone test"),
         value: "test",
         description: t("Speak one phrase — it will show up as a toast"),
@@ -108,12 +157,106 @@ function VoiceMenu(props: { context: Plugin.Context }) {
     ]
   })
 
+  const openLanguageMenu = async () => {
+    let items: readonly Recognizer[] = voiceAvailable()
+    if (items.length === 0) {
+      toast.show({ variant: "info", message: t("Loading…"), duration: 2000 })
+      try {
+        items = await probeRecognizers()
+      } catch (cause) {
+        toast.show({ variant: "error", message: cause instanceof Error ? cause.message : String(cause) })
+        return
+      }
+      if (items.length === 0) {
+        toast.show({ variant: "warning", message: t("No speech recognizers found") })
+        return
+      }
+    }
+    const current = voiceLangPref() || voiceLanguage()
+    props.context.ui.dialog.show(() => (
+      <DialogSelect
+        title={t("Choose the recognition language")}
+        renderFilter={false}
+        current={current || undefined}
+        options={items.map(
+          (item): DialogSelectOption<string> => ({
+            title: languageLabel(item.language),
+            value: item.language,
+            description: item.language,
+            footer: item.language === voiceLanguage() ? t("active") : "",
+            footerColor: theme.text.feedback.success.base,
+          }),
+        )}
+        onSelect={(option) => {
+          applyVoiceLang(option.value)
+          props.context.ui.dialog.clear()
+          toast.show({
+            variant: "success",
+            message: `${t("Recognition language: ")}${languageLabel(option.value)}`,
+            duration: 4000,
+          })
+        }}
+      />
+    ))
+  }
+
+  const openMicrophoneMenu = async () => {
+    toast.show({ variant: "info", message: t("Loading…"), duration: 2000 })
+    let devices: readonly AudioDevice[]
+    try {
+      devices = await probeAudioDevices()
+    } catch (cause) {
+      toast.show({ variant: "error", message: cause instanceof Error ? cause.message : String(cause) })
+      return
+    }
+    if (devices.length === 0) {
+      toast.show({ variant: "warning", message: t("No microphones found") })
+      return
+    }
+    const current = voiceDevicePref() || devices.find((device) => device.default)?.id
+    props.context.ui.dialog.show(() => (
+      <DialogSelect
+        title={t("Choose the microphone")}
+        renderFilter={false}
+        current={current || undefined}
+        options={devices.map(
+          (device): DialogSelectOption<string> => ({
+            title: device.name || device.id,
+            value: device.id,
+            footer: device.default ? t("Default") : "",
+            footerColor: device.default ? theme.text.feedback.success.base : theme.text.muted,
+          }),
+        )}
+        onSelect={(option) => {
+          void (async () => {
+            try {
+              await setAudioDevice(option.value)
+              applyVoiceDevice(option.value)
+              props.context.ui.dialog.clear()
+              const name = devices.find((device) => device.id === option.value)?.name ?? option.value
+              toast.show({ variant: "success", message: `${t("Microphone: ")}${name}`, duration: 4000 })
+            } catch (cause) {
+              toast.show({ variant: "error", message: cause instanceof Error ? cause.message : String(cause) })
+            }
+          })()
+        }}
+      />
+    ))
+  }
+
   const activate = (value: string) => {
     if (value === "text" || value === "commands") {
       setVoiceMode(value, !voiceModes()[value])
       return
     }
-    const toast = props.context.ui.toast
+    if (value === "lang") {
+      void openLanguageMenu()
+      return
+    }
+    if (value === "mic") {
+      void openMicrophoneMenu()
+      return
+    }
     if (value === "test") {
       toast.show({ variant: "info", message: t("Listening — say a phrase"), duration: 3000 })
       void armVoiceTest().then((phrase) => {
@@ -195,6 +338,18 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     toast.show({ variant: "info", title: "🎤", message: text, duration: 4000 })
   }
 
+  // Shows the spoken command in the prompt for a moment so every phrase is visible in the
+  // chat, then clears it — but never clobbers text the user already typed.
+  const echoLabel = (label: string) => {
+    const ref = promptRef.current
+    if (!ref || ref.current.text) return
+    ref.set({ ...ref.current, text: label })
+    setTimeout(() => {
+      const live = promptRef.current
+      if (live && live.current.text === label) live.set({ ...live.current, text: "" })
+    }, 400)
+  }
+
   const runCommand = (name: string, input: string) => {
     const label = `/${name}${input ? ` ${input}` : ""}`
     const command = props.context.keymap.commands().find((candidate) => {
@@ -203,6 +358,7 @@ function VoiceCommands(props: { context: Plugin.Context }) {
       return slash.name === name || slash.aliases?.includes(name) === true
     })
     if (command?.id) {
+      echoLabel(label)
       props.context.keymap.dispatch(command.id, input || undefined)
       toast.show({ variant: "info", title: "🎤", message: label, duration: 4000 })
       return
@@ -288,15 +444,24 @@ function VoiceCommands(props: { context: Plugin.Context }) {
 export default Plugin.define({
   id: "uf0rs.voice",
   setup(context) {
-    const [persisted, save] = context.storage.store("voice", { initial: { text: false, commands: false } })
-    bindVoicePersistence((modes) => {
-      void save((draft: VoicePersisted) => {
-        draft.text = modes.text
-        draft.commands = modes.commands
+    const [persisted, save] = context.storage.store<VoicePersisted>("voice", {
+      initial: { text: false, commands: false, lang: "", device: "" },
+    })
+    bindVoicePersistence((prefs) => {
+      void save((draft) => {
+        draft.text = prefs.text
+        draft.commands = prefs.commands
+        draft.lang = prefs.lang
+        draft.device = prefs.device
       }).catch(() => undefined)
     })
-    // Loads the persisted toggles without touching the microphone; VoiceCommands starts it on mount.
-    initVoiceModes({ text: persisted.text, commands: persisted.commands })
+    // Loads persisted preferences without touching the microphone; VoiceCommands starts it on mount.
+    initVoiceState({
+      text: persisted.text,
+      commands: persisted.commands,
+      lang: persisted.lang,
+      device: persisted.device,
+    })
     context.ui.slot({ append: "prompt.footer.status", render: () => <VoiceStatus /> })
     context.ui.slot({ append: "app", render: () => <VoiceCommands context={context} /> })
   },

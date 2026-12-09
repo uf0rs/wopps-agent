@@ -3,6 +3,7 @@ import {
   defaultVoiceEngineFactory,
   isVoiceSupported,
   type EngineEvent,
+  type Recognizer,
   type VoiceEngineFactory,
   type VoiceEngineHandle,
 } from "./engine"
@@ -10,11 +11,22 @@ import type { VoiceModes } from "./routing"
 
 export type VoicePhase = "off" | "starting" | "listening" | "error"
 
+/** Durable voice preferences shared with the plugin storage store. */
+export interface VoicePersisted {
+  text: boolean
+  commands: boolean
+  lang: string
+  device: string
+}
+
 const [voicePhase, setVoicePhase] = createSignal<VoicePhase>("off")
 const [voiceModes, setVoiceModes] = createSignal<VoiceModes>({ text: false, commands: false })
 const [voiceLanguage, setVoiceLanguage] = createSignal("")
 const [voiceError, setVoiceError] = createSignal("")
 const [voiceLastPhrase, setVoiceLastPhrase] = createSignal("")
+const [voiceAvailable, setVoiceAvailable] = createSignal<readonly Recognizer[]>([])
+const [voiceLangPref, setVoiceLangPref] = createSignal("")
+const [voiceDevicePref, setVoiceDevicePref] = createSignal("")
 
 type VoiceSink = (event: EngineEvent) => void
 
@@ -23,7 +35,7 @@ const MAX_RESTARTS = 3
 const TEST_TIMEOUT = 20_000
 
 let sink: VoiceSink | undefined
-let persist: ((modes: VoiceModes) => void) | undefined
+let persist: ((prefs: VoicePersisted) => void) | undefined
 let factory: VoiceEngineFactory = defaultVoiceEngineFactory
 let engine: VoiceEngineHandle | undefined
 let readyTimer: ReturnType<typeof setTimeout> | undefined
@@ -42,8 +54,8 @@ export function clearVoiceSink(handler: VoiceSink): void {
   if (sink === handler) sink = undefined
 }
 
-/** Persists mode changes through the plugin storage store. */
-export function bindVoicePersistence(next: ((modes: VoiceModes) => void) | undefined): void {
+/** Persists preference changes through the plugin storage store. */
+export function bindVoicePersistence(next: ((prefs: VoicePersisted) => void) | undefined): void {
   persist = next
 }
 
@@ -52,9 +64,20 @@ export function setVoiceEngineFactory(next: VoiceEngineFactory | undefined): voi
   factory = next ?? defaultVoiceEngineFactory
 }
 
-/** Loads persisted modes without starting the microphone; the plugin starts it after mounting. */
-export function initVoiceModes(modes: VoiceModes): void {
-  setVoiceModes(modes)
+/** Loads persisted modes and preferences without touching the microphone. */
+export function initVoiceState(prefs: VoicePersisted): void {
+  setVoiceModes({ text: prefs.text, commands: prefs.commands })
+  setVoiceLangPref(prefs.lang)
+  setVoiceDevicePref(prefs.device)
+}
+
+function save(): void {
+  persist?.({
+    text: voiceModes().text,
+    commands: voiceModes().commands,
+    lang: voiceLangPref(),
+    device: voiceDevicePref(),
+  })
 }
 
 export function startVoice(): void {
@@ -78,10 +101,17 @@ export function stopVoice(): void {
   engine = undefined
 }
 
+/** Restarts a running engine so a language or device change takes effect. */
+export function restartVoice(): void {
+  if (voicePhase() !== "starting" && voicePhase() !== "listening") return
+  stopVoice()
+  startVoice()
+}
+
 /** Applies new modes, persists them and keeps the microphone in sync with them. */
 export function applyVoiceModes(next: VoiceModes): VoiceModes {
   setVoiceModes(next)
-  persist?.(next)
+  save()
   if (next.text || next.commands) startVoice()
   else stopVoice()
   return next
@@ -92,6 +122,22 @@ export function setVoiceMode(kind: keyof VoiceModes, value: boolean): VoiceModes
   const next: VoiceModes =
     kind === "text" ? { text: value, commands: current.commands } : { text: current.text, commands: value }
   return applyVoiceModes(next)
+}
+
+/** Picks the recognition language culture ("" = auto) and restarts a running engine. */
+export function applyVoiceLang(lang: string): void {
+  if (voiceLangPref() === lang) return
+  setVoiceLangPref(lang)
+  save()
+  restartVoice()
+}
+
+/** Remembers the chosen microphone (the system default is switched by the caller). */
+export function applyVoiceDevice(id: string): void {
+  if (voiceDevicePref() === id) return
+  setVoiceDevicePref(id)
+  save()
+  restartVoice()
 }
 
 /**
@@ -125,7 +171,7 @@ function spawnVoice(): void {
     readyTimer = undefined
   }
   setVoicePhase("starting")
-  engine = factory({ onEvent: handleEvent, onExit: handleExit })
+  engine = factory({ onEvent: handleEvent, onExit: handleExit }, { lang: voiceLangPref() || undefined })
   engine.start()
   readyTimer = setTimeout(() => {
     readyTimer = undefined
@@ -146,6 +192,7 @@ function handleEvent(event: EngineEvent): void {
         readyTimer = undefined
       }
       setVoiceLanguage(event.language)
+      setVoiceAvailable(event.available)
       setVoiceError("")
       setVoicePhase("listening")
       return
@@ -217,6 +264,18 @@ export function resetVoiceState(): void {
   setVoiceLanguage("")
   setVoiceError("")
   setVoiceLastPhrase("")
+  setVoiceAvailable([])
+  setVoiceLangPref("")
+  setVoiceDevicePref("")
 }
 
-export { voicePhase, voiceModes, voiceLanguage, voiceError, voiceLastPhrase }
+export {
+  voicePhase,
+  voiceModes,
+  voiceLanguage,
+  voiceError,
+  voiceLastPhrase,
+  voiceAvailable,
+  voiceLangPref,
+  voiceDevicePref,
+}
