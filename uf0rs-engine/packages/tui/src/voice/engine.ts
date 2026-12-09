@@ -578,7 +578,7 @@ if (-not $Lang) {
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $isAdmin) {
   try {
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -File \`"" + $PSCommandPath + "\`" -Lang " + $Lang
+    $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \`"" + $PSCommandPath + "\`" -Lang " + $Lang
     $process = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -Verb RunAs -Wait -PassThru
     Emit @{ type = "install"; ok = ($process.ExitCode -eq 0); message = ("elevated exit " + $process.ExitCode) }
   } catch {

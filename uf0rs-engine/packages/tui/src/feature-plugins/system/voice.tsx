@@ -222,33 +222,31 @@ function VoiceMenu(props: { context: Plugin.Context }) {
       message: `${t("Installing language: ")}${label}. ${t("Confirm the Windows prompt to continue")}`,
       duration: 15_000,
     })
+    let failure: unknown
     try {
       await installSpeechLanguage(lang)
     } catch (cause) {
-      toast.show({
-        variant: "error",
-        message: `${t("Language installation failed")}: ${cause instanceof Error ? cause.message : String(cause)}`,
-        duration: 10_000,
-      })
-      return
+      failure = cause
     }
+    // The installer can die with its console while Windows finishes in the background, so the
+    // recognizer list is the source of truth for success.
     let installed: readonly Recognizer[] = []
     try {
       installed = await probeRecognizers()
     } catch {
       // The next engine start probes again anyway.
     }
-    applyVoiceLang(lang)
-    props.context.ui.dialog.clear()
     if (installed.some((entry) => entry.language === lang)) {
+      applyVoiceLang(lang)
+      props.context.ui.dialog.clear()
       toast.show({ variant: "success", message: `${t("Language installed: ")}${label}`, duration: 5000 })
-    } else {
-      toast.show({
-        variant: "warning",
-        message: `${t("Language installed: ")}${label}. ${t("A restart may be required")}`,
-        duration: 10_000,
-      })
+      return
     }
+    toast.show({
+      variant: "error",
+      message: `${t("Language installation failed")}: ${failure instanceof Error ? failure.message : String(failure)}`,
+      duration: 10_000,
+    })
   }
 
   const openMicrophoneMenu = async () => {
