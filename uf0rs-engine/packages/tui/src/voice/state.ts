@@ -27,10 +27,13 @@ const [voiceLastPhrase, setVoiceLastPhrase] = createSignal("")
 const [voiceAvailable, setVoiceAvailable] = createSignal<readonly Recognizer[]>([])
 const [voiceLangPref, setVoiceLangPref] = createSignal("")
 const [voiceDevicePref, setVoiceDevicePref] = createSignal("")
+const [voiceStatus, setVoiceStatus] = createSignal<{ readonly code: string; readonly percent?: number } | undefined>(
+  undefined,
+)
 
 type VoiceSink = (event: EngineEvent) => void
 
-const READY_TIMEOUT = 20_000
+const READY_TIMEOUT = 300_000 // covers the one-time model download on a fresh machine
 const MAX_RESTARTS = 3
 const TEST_TIMEOUT = 20_000
 
@@ -97,6 +100,7 @@ export function stopVoice(): void {
   finishTest(undefined)
   setVoicePhase("off")
   setVoiceLanguage("")
+  setVoiceStatus(undefined)
   engine?.stop()
   engine = undefined
 }
@@ -185,6 +189,9 @@ function spawnVoice(): void {
 
 function handleEvent(event: EngineEvent): void {
   switch (event.type) {
+    case "status":
+      setVoiceStatus({ code: event.code, percent: event.percent })
+      return
     case "ready":
       restarts = 0
       if (readyTimer) {
@@ -194,6 +201,7 @@ function handleEvent(event: EngineEvent): void {
       setVoiceLanguage(event.language)
       setVoiceAvailable(event.available)
       setVoiceError("")
+      setVoiceStatus(undefined)
       setVoicePhase("listening")
       return
     case "error":
@@ -267,6 +275,7 @@ export function resetVoiceState(): void {
   setVoiceAvailable([])
   setVoiceLangPref("")
   setVoiceDevicePref("")
+  setVoiceStatus(undefined)
 }
 
 export {
@@ -278,4 +287,5 @@ export {
   voiceAvailable,
   voiceLangPref,
   voiceDevicePref,
+  voiceStatus,
 }

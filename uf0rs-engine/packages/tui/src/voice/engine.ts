@@ -18,6 +18,7 @@ export type EngineEvent =
   | { readonly type: "ready"; readonly language: string; readonly display: string; readonly available: readonly Recognizer[] }
   | { readonly type: "result"; readonly text: string; readonly confidence: number }
   | { readonly type: "rejected"; readonly text: string }
+  | { readonly type: "status"; readonly code: "loading" | "download" | "microphone"; readonly percent?: number }
   | { readonly type: "error"; readonly message: string }
 
 export interface VoiceEngineHandlers {
@@ -33,6 +34,8 @@ export interface VoiceEngineHandle {
 export interface VoiceEngineOptions {
   /** Recognition language culture ("ru-RU"); empty means auto-detect. */
   readonly lang?: string
+  /** Test hook: transcribe this wav file instead of opening the microphone. */
+  readonly wavFile?: string
 }
 
 export type VoiceEngineFactory = (
@@ -41,8 +44,9 @@ export type VoiceEngineFactory = (
 ) => VoiceEngineHandle
 
 /**
- * Windows ships SAPI and its recognizers with the OS, so recognition needs no model download,
- * no extra runtime and stays nearly idle between phrases. Other platforms are not wired yet.
+ * Recognition runs on Whisper (faster-whisper, CPU int8): one multilingual model covers Russian,
+ * English, French and more, works fully offline and never depends on Windows language packs.
+ * The model is downloaded once into the Hugging Face cache and reused between launches.
  */
 export function isVoiceSupported(): boolean {
   return process.platform === "win32"
@@ -86,6 +90,12 @@ export function parseEngineLine(line: string): EngineEvent | undefined {
     case "rejected":
       if (typeof record.text !== "string") return undefined
       return { type: "rejected", text: record.text }
+    case "status": {
+      const code = record.code
+      if (code !== "loading" && code !== "download" && code !== "microphone") return undefined
+      const percent = typeof record.percent === "number" ? record.percent : undefined
+      return { type: "status", code, percent }
+    }
     case "error":
       return { type: "error", message: typeof record.message === "string" ? record.message : "Speech engine failed" }
     default:
@@ -106,104 +116,303 @@ export function parseJsonLine(line: string): unknown {
 }
 
 /**
- * The recognizer runs as a child of the TUI: Windows PowerShell with System.Speech dictation on
- * the default microphone. One JSON event per line travels over stdout; "stop" on stdin shuts it
- * down, and a closed stdin (TUI gone) ends the loop, so a crashed TUI leaves no orphan behind.
+ * The voice engine runs as a child of the TUI: a Python script that records the default
+ * microphone, cuts phrases on silence and transcribes them with faster-whisper. One JSON event
+ * per line travels over stdout; "stop" on stdin shuts it down, and a closed stdin (TUI gone) ends
+ * the loop, so a crashed TUI leaves no orphan behind.
  *
- * The script is deliberately ASCII-only: Windows PowerShell reads .ps1 files as ANSI without a
- * byte-order mark, and user-visible strings live in the TUI where translations already exist.
+ * The script is deliberately ASCII-only: it is written to disk as UTF-8 without a BOM and all
+ * user-visible strings live in the TUI where translations already exist.
  */
-export const powershellScript = `param(
-  [string]$Lang = "",
-  [switch]$ListOnly
-)
-$ErrorActionPreference = "Stop"
-$utf8 = New-Object System.Text.UTF8Encoding($false)
-[Console]::OutputEncoding = $utf8
-[Console]::InputEncoding = $utf8
+export const whisperEngineScript = `"""WOPPS voice engine: microphone capture, phrase endpointing and Whisper transcription.
 
-function Write-VoiceEvent([hashtable]$payload) {
-  $json = ConvertTo-Json -InputObject $payload -Compress
-  [Console]::Out.WriteLine($json)
-  [Console]::Out.Flush()
-}
+Emits one JSON event per line on stdout:
+  {"type":"status","code":"loading|download|microphone","percent":N}
+  {"type":"ready","language":...,"display":...,"items":[]}
+  {"type":"result","text":...,"confidence":N}
+  {"type":"rejected","text":""}
+  {"type":"error","message":...}
+stdin accepts a "stop" line to shut down cleanly.
+"""
+import json
+import math
+import os
+import queue
+import re
+import sys
+import threading
+import time
+import wave
 
-$recognizers = @()
-try {
-  Add-Type -AssemblyName System.Speech
-  $recognizers = [System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()
-} catch {
-  Write-VoiceEvent @{ type = "error"; message = $_.Exception.Message }
-  exit 1
-}
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except Exception:
+    pass
 
-$items = @()
-foreach ($item in $recognizers) {
-  $items += @{ language = $item.Culture.Name; display = $item.DisplayName }
-}
+SAMPLE_RATE = 16000
+FRAME_MS = 30
+TRIGGER_FRAMES = 3
+SPEECH_RMS = 0.012
+END_SILENCE_MS = 500
+KEEP_TAIL_MS = 250
+MIN_UTTERANCE_S = 0.15
+MAX_UTTERANCE_S = 20
 
-if ($ListOnly) {
-  Write-VoiceEvent @{ type = "recognizers"; items = $items }
-  exit 0
-}
 
-if ($recognizers.Count -eq 0) {
-  Write-VoiceEvent @{ type = "error"; message = "No speech recognizers are installed. Add a speech language pack in Windows Settings." }
-  exit 1
-}
+def emit(payload):
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\\n")
+    sys.stdout.flush()
 
-$wanted = @()
-if ($Lang) { $wanted += $Lang }
-if ($env:UF0RS_VOICE_LANG) { $wanted += $env:UF0RS_VOICE_LANG }
-$wanted += @("ru-RU", "en-US", "en-GB")
-$wanted += [System.Globalization.CultureInfo]::InstalledUICulture.Name
-$info = $null
-foreach ($name in $wanted) {
-  foreach ($candidate in $recognizers) {
-    if ($candidate.Culture.Name -eq $name) { $info = $candidate; break }
-  }
-  if ($info) { break }
-}
-if (-not $info) { $info = $recognizers[0] }
 
-try {
-  $recognizer = New-Object System.Speech.Recognition.SpeechRecognitionEngine($info.Culture)
-  $recognizer.SetInputToDefaultAudioDevice()
-  $recognizer.InitialSilenceTimeout = [System.TimeSpan]::FromSeconds(3600)
-  $recognizer.BabbleTimeout = [System.TimeSpan]::FromSeconds(3600)
-  # Short tail silence: phrases finalize quickly, so commands feel immediate.
-  $recognizer.EndSilenceTimeout = [System.TimeSpan]::FromMilliseconds(250)
+class ProgressTee:
+    """Forwards model download progress from stderr to status events on stdout."""
 
-  $grammar = New-Object System.Speech.Recognition.DictationGrammar
-  $grammar.Name = "dictation"
-  $recognizer.LoadGrammar($grammar)
+    def __init__(self, original):
+        self.original = original
+        self.buffer = ""
+        self.last_emit = 0.0
 
-  $recognizer.add_SpeechRecognized({
-    param($sender, $e)
-    if ($e.Result.Confidence -ge 0.55) {
-      Write-VoiceEvent @{ type = "result"; text = $e.Result.Text; confidence = [Math]::Round($e.Result.Confidence, 3) }
-    }
-  })
-  $recognizer.add_SpeechRecognitionRejected({
-    param($sender, $e)
-    Write-VoiceEvent @{ type = "rejected"; text = $e.Result.Text }
-  })
+    def write(self, text):
+        self.original.write(text)
+        self.buffer += text
+        match = re.search(r"(\\d{1,3})%", self.buffer)
+        now = time.time()
+        if match and now - self.last_emit > 1.0:
+            self.last_emit = now
+            self.buffer = ""
+            emit({"type": "status", "code": "download", "percent": int(match.group(1))})
 
-  $recognizer.RecognizeAsync([System.Speech.Recognition.RecognizeMode]::Multiple)
-  Write-VoiceEvent @{ type = "ready"; language = $info.Culture.Name; display = $info.DisplayName; items = $items }
-} catch {
-  Write-VoiceEvent @{ type = "error"; message = $_.Exception.Message }
-  exit 1
-}
+    def flush(self):
+        self.original.flush()
 
-while ($true) {
-  $line = [Console]::In.ReadLine()
-  if ($null -eq $line) { break }
-  if ($line -eq "stop") { break }
-}
-try { $recognizer.RecognizeAsyncStop() } catch { }
-try { $recognizer.Dispose() } catch { }
+
+def whisper_language():
+    value = os.environ.get("UF0RS_VOICE_LANG", "")
+    if not value:
+        return None
+    return value.split("-")[0].lower()
+
+
+def resample(x, src, dst):
+    import numpy as np
+
+    if src == dst or len(x) == 0:
+        return x
+    target = max(1, int(round(len(x) * dst / src)))
+    return np.interp(np.linspace(0.0, len(x) - 1, target), np.arange(len(x)), x).astype("float32")
+
+
+def read_wav(path_name):
+    import numpy as np
+
+    with wave.open(path_name, "rb") as handle:
+        rate = handle.getframerate()
+        width = handle.getsampwidth()
+        channels = handle.getnchannels()
+        raw = handle.readframes(handle.getnframes())
+    if width != 2:
+        raise RuntimeError("Test wav must be 16-bit PCM")
+    x = np.frombuffer(raw, dtype=np.int16).astype("float32") / 32768.0
+    if channels > 1:
+        x = x.reshape(-1, channels).mean(axis=1)
+    return resample(x, rate, SAMPLE_RATE)
+
+
+def load_model():
+    from faster_whisper import WhisperModel
+
+    size = os.environ.get("UF0RS_VOICE_MODEL", "small")
+    emit({"type": "status", "code": "loading"})
+    model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=min(16, os.cpu_count() or 4))
+    return size, model
+
+
+def transcribe(model, audio, language):
+    segments, info = model.transcribe(
+        audio,
+        language=language,
+        beam_size=1,
+        temperature=0.0,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 300},
+        condition_on_previous_text=False,
+    )
+    parts = []
+    for segment in segments:
+        piece = segment.text.strip()
+        if piece:
+            parts.append(piece)
+    text = " ".join(parts).strip()
+    average = getattr(info, "avg_logprob", -1.0)
+    confidence = max(0.2, min(0.95, math.exp(average)))
+    return text, confidence
+
+
+def run_wav(model, language, path_name):
+    audio = read_wav(path_name)
+    text, confidence = transcribe(model, audio, language)
+    if text:
+        emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
+    else:
+        emit({"type": "rejected", "text": ""})
+
+
+def run_microphone(model, size, language):
+    import numpy as np
+    import sounddevice as sd
+
+    rate = int(sd.query_devices(kind="input").get("default_samplerate") or 48000)
+    blocks = queue.Queue()
+
+    def callback(indata, frames, time_info, status):
+        blocks.put(bytes(indata))
+
+    stream = sd.InputStream(
+        samplerate=rate,
+        channels=1,
+        dtype="float32",
+        blocksize=max(1, int(rate * 0.1)),
+        callback=callback,
+    )
+    stream.start()
+    emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
+
+    stop = threading.Event()
+
+    def watch_stdin():
+        try:
+            for line in sys.stdin:
+                if line.strip() == "stop":
+                    break
+        except Exception:
+            pass
+        stop.set()
+
+    threading.Thread(target=watch_stdin, daemon=True).start()
+
+    frame = int(SAMPLE_RATE * FRAME_MS / 1000)
+    recent = []
+    recent_len = 0
+    clip = []
+    clip_len = 0
+    in_speech = False
+    loud = 0
+    quiet = 0
+
+    def decode(piece_audio):
+        if piece_audio is None or len(piece_audio) < int(SAMPLE_RATE * MIN_UTTERANCE_S):
+            return
+        text, confidence = transcribe(model, piece_audio, language)
+        if text:
+            emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
+        else:
+            emit({"type": "rejected", "text": ""})
+        # Drop audio recorded while decoding so the next phrase starts fresh.
+        while not blocks.empty():
+            blocks.get()
+
+    while not stop.is_set():
+        try:
+            raw = blocks.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        x = np.frombuffer(raw, dtype="float32").copy()
+        if rate != SAMPLE_RATE:
+            x = resample(x, rate, SAMPLE_RATE)
+        for start in range(0, len(x), frame):
+            piece = x[start : start + frame]
+            rms = float(np.sqrt(np.mean(np.square(piece)))) if len(piece) else 0.0
+            if rms >= SPEECH_RMS:
+                loud += 1
+                quiet = 0
+            else:
+                quiet += 1
+                loud = 0
+            recent.append(piece)
+            recent_len += len(piece)
+            keep = int(SAMPLE_RATE * (TRIGGER_FRAMES + 1) * FRAME_MS / 1000)
+            while recent_len > keep and not in_speech:
+                recent_len -= len(recent.pop(0))
+            if not in_speech and loud >= TRIGGER_FRAMES:
+                in_speech = True
+                clip = list(recent)
+                clip_len = recent_len
+                loud = 0
+            if not in_speech:
+                continue
+            clip.append(piece)
+            clip_len += len(piece)
+            if quiet * FRAME_MS >= END_SILENCE_MS:
+                tail = int(SAMPLE_RATE * KEEP_TAIL_MS / 1000)
+                trimmed_len = max(0, clip_len - tail - quiet * frame)
+                produced = []
+                used = 0
+                for part in clip:
+                    if used >= trimmed_len:
+                        break
+                    produced.append(part)
+                    used += len(part)
+                in_speech = False
+                loud = 0
+                quiet = 0
+                recent = []
+                recent_len = 0
+                clip = []
+                clip_len = 0
+                decode(np.concatenate(produced) if produced else None)
+            elif clip_len >= int(SAMPLE_RATE * MAX_UTTERANCE_S):
+                produced = clip
+                in_speech = False
+                loud = 0
+                quiet = 0
+                recent = []
+                recent_len = 0
+                clip = []
+                clip_len = 0
+                decode(np.concatenate(produced))
+    try:
+        stream.stop()
+        stream.close()
+    except Exception:
+        pass
+
+
+def main():
+    sys.stderr = ProgressTee(sys.stderr)
+    language = whisper_language()
+    wav_path = os.environ.get("UF0RS_VOICE_WAV")
+    size, model = load_model()
+    if wav_path:
+        run_wav(model, language, wav_path)
+        return
+    emit({"type": "status", "code": "microphone"})
+    run_microphone(model, size, language)
+
+
+try:
+    main()
+except SystemExit:
+    raise
+except Exception as exc:
+    emit({"type": "error", "message": str(exc) or exc.__class__.__name__})
+    sys.exit(1)
 `
+
+export function whisperEngineScriptPath(): string {
+  return path.join(os.tmpdir(), "uf0rs-voice", "engine.py")
+}
+
+export function ensureWhisperEngineScript(): string {
+  const file = whisperEngineScriptPath()
+  try {
+    if (fs.readFileSync(file, "utf8") === whisperEngineScript) return file
+  } catch {
+    // Missing or unreadable: fall through and rewrite.
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file, whisperEngineScript, "utf8")
+  return file
+}
 
 /**
  * Microphone list and default-device switch: MMDevice enumeration plus the (undocumented but
@@ -406,24 +615,20 @@ export function audioDevicesScriptPath(): string {
   return path.join(os.tmpdir(), "uf0rs-voice", "audio-devices.ps1")
 }
 
-function writeScriptOnce(file: string, content: string): string {
+function writeScriptOnce(file: string, content: string, encoding: BufferEncoding): string {
   try {
     if (fs.readFileSync(file, "utf8") === content) return file
   } catch {
     // Missing or unreadable: fall through and rewrite.
   }
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, content, "ascii")
+  fs.writeFileSync(file, content, encoding)
   return file
 }
 
-/** Writes the recognizer script once and rewrites it when the template changes. */
-export function ensureVoiceScript(): string {
-  return writeScriptOnce(voiceScriptPath(), powershellScript)
-}
-
+/** Writes the audio device helper once and rewrites it when the template changes. */
 export function ensureAudioDevicesScript(): string {
-  return writeScriptOnce(audioDevicesScriptPath(), audioDevicesScript)
+  return writeScriptOnce(audioDevicesScriptPath(), audioDevicesScript, "ascii")
 }
 
 /** Runs a PowerShell script once, collecting stdout lines; resolves with what it produced. */
@@ -476,17 +681,6 @@ export function runPowerShellOnce(
   })
 }
 
-/** Installed speech recognizers, without touching the microphone. */
-export async function probeRecognizers(): Promise<readonly Recognizer[]> {
-  const lines = await runPowerShellOnce(ensureVoiceScript(), ["-ListOnly"])
-  for (const line of lines) {
-    const parsed = parseJsonLine(line) as Record<string, unknown> | undefined
-    if (parsed?.type === "recognizers") return parseRecognizers(parsed.items)
-    if (parsed?.type === "error") throw new Error(typeof parsed.message === "string" ? parsed.message : "probe failed")
-  }
-  return []
-}
-
 export async function probeAudioDevices(): Promise<readonly AudioDevice[]> {
   const lines = await runPowerShellOnce(ensureAudioDevicesScript(), ["-Mode", "list"])
   return parseDevices(lines)
@@ -520,7 +714,7 @@ function parseDevices(lines: readonly string[]): readonly AudioDevice[] {
   return []
 }
 
-/** Languages offered in the /voice language menu; Windows reports the installed ones separately. */
+/** Languages offered in the /voice language menu; all of them ship with the Whisper model. */
 export const commonSpeechLanguages: readonly string[] = [
   "ru-RU",
   "en-US",
@@ -530,123 +724,11 @@ export const commonSpeechLanguages: readonly string[] = [
   "es-ES",
   "it-IT",
   "pt-BR",
+  "ja-JP",
+  "zh-CN",
   "uk-UA",
   "kk-KZ",
-  "zh-CN",
-  "ja-JP",
 ]
-
-export interface LanguageMenuItem {
-  readonly language: string
-  readonly installed: boolean
-}
-
-/** The common language list merged with whatever else Windows has installed (installed wins). */
-export function languageMenuItems(installed: readonly Recognizer[]): readonly LanguageMenuItem[] {
-  const have = new Set(installed.map((recognizer) => recognizer.language))
-  const items: LanguageMenuItem[] = commonSpeechLanguages.map((language) => ({
-    language,
-    installed: have.has(language),
-  }))
-  for (const recognizer of installed) {
-    if (!commonSpeechLanguages.includes(recognizer.language)) {
-      items.push({ language: recognizer.language, installed: true })
-    }
-  }
-  return items
-}
-
-/**
- * Installs a Windows speech pack for a language. Runs elevated: the helper re-launches itself
- * with RunAs, so Windows shows one UAC prompt; capability queries also require admin, and the
- * well-known name is only a first guess — a fallback searches the real capability list.
- */
-export const speechPackScript = `param([string]$Lang = "")
-$ErrorActionPreference = "Stop"
-$utf8 = New-Object System.Text.UTF8Encoding($false)
-[Console]::OutputEncoding = $utf8
-
-function Emit([hashtable]$payload) {
-  Write-Output (ConvertTo-Json -InputObject $payload -Compress)
-}
-
-if (-not $Lang) {
-  Emit @{ type = "install"; ok = $false; message = "Language code is required" }
-  exit 1
-}
-
-$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-  try {
-    $arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \`"" + $PSCommandPath + "\`" -Lang " + $Lang
-    $process = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments -Verb RunAs -Wait -PassThru
-    Emit @{ type = "install"; ok = ($process.ExitCode -eq 0); message = ("elevated exit " + $process.ExitCode) }
-  } catch {
-    Emit @{ type = "install"; ok = $false; message = $_.Exception.Message }
-  }
-  exit 0
-}
-
-try {
-  # Ask Windows for the exact capability name: suffixes differ between builds (0.0.1 vs 0.0.1.0).
-  $all = Get-WindowsCapability -Online
-  $speech = $all | Where-Object { $_.Name -like ("Language.Speech~~~" + $Lang + "~*") } | Select-Object -First 1
-  if (-not $speech) {
-    Emit @{ type = "install"; ok = $false; message = ("This Windows does not offer a speech pack for " + $Lang) }
-    exit 1
-  }
-  if ($speech.State -ne "Installed") {
-    Add-WindowsCapability -Online -Name $speech.Name -ErrorAction Stop | Out-Null
-    $check = Get-WindowsCapability -Online -Name $speech.Name
-    if ($check.State -ne "Installed") {
-      Emit @{ type = "install"; ok = $false; message = ("Install finished with state: " + $check.State) }
-      exit 1
-    }
-  }
-  # The recognizer registers once the base language basics are present too (best effort).
-  try {
-    $basic = $all | Where-Object { $_.Name -like ("Language.Basic~~~" + $Lang + "~*") } | Select-Object -First 1
-    if ($basic -and $basic.State -ne "Installed") {
-      Add-WindowsCapability -Online -Name $basic.Name -ErrorAction Stop | Out-Null
-    }
-  } catch { }
-  Emit @{ type = "install"; ok = $true; message = $speech.Name }
-  exit 0
-} catch {
-  Emit @{ type = "install"; ok = $false; message = $_.Exception.Message }
-  exit 1
-}
-`
-
-export function speechPackScriptPath(): string {
-  return path.join(os.tmpdir(), "uf0rs-voice", "speech-pack.ps1")
-}
-
-export function ensureSpeechPackScript(): string {
-  return writeScriptOnce(speechPackScriptPath(), speechPackScript)
-}
-
-/** Installs the speech pack for a language; resolves after the (possibly UAC-elevated) install. */
-export async function installSpeechLanguage(language: string): Promise<void> {
-  const lines = await runPowerShellOnce(ensureSpeechPackScript(), ["-Lang", language], 30 * 60_000)
-  for (const line of lines) {
-    const parsed = parseJsonLine(line) as Record<string, unknown> | undefined
-    if (parsed?.type === "install") {
-      if (parsed.ok === true) return
-      throw new Error(typeof parsed.message === "string" ? parsed.message : "install failed")
-    }
-  }
-  throw new Error("The installer returned no result")
-}
-
-/** Opens the Windows language settings as the manual fallback when a pack is not offered. */
-export function openWindowsLanguageSettings(): void {
-  try {
-    spawn("explorer.exe", ["ms-settings:regionlanguage"], { windowsHide: true, stdio: "ignore" }).unref()
-  } catch {
-    // The settings URI is unavailable on some builds; the menu stays usable without it.
-  }
-}
 
 export class VoiceEngine implements VoiceEngineHandle {
   private child: ChildProcess | undefined
@@ -660,11 +742,17 @@ export class VoiceEngine implements VoiceEngineHandle {
 
   start(): void {
     if (this.child) return
-    const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ensureVoiceScript()]
-    if (this.options.lang) args.push("-Lang", this.options.lang)
-    const child = spawn("powershell.exe", args, {
+    const file = ensureWhisperEngineScript()
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      UF0RS_VOICE_LANG: this.options.lang ?? "",
+      UF0RS_VOICE_MODEL: process.env.UF0RS_VOICE_MODEL || "small",
+    }
+    if (this.options.wavFile) env.UF0RS_VOICE_WAV = this.options.wavFile
+    const child = spawn("python", [file], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
+      env,
     })
     this.child = child
     this.buffer = ""
@@ -702,7 +790,7 @@ export class VoiceEngine implements VoiceEngineHandle {
       } catch {
         // Already exited.
       }
-    }, 1500)
+    }, 3000)
     child.once("exit", () => clearTimeout(timer))
   }
 

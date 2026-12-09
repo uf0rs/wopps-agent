@@ -101,7 +101,9 @@ export const voiceIntentAliases: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * The verbs + a phrase ("открой сессии") resolve to the command name when the remainder is a
- * known command name or alias. Returns the command name or undefined.
+ * known command name or alias. Whisper sometimes clips the tail of a short phrase ("открой
+ * сесси"), so a single word also matches as a prefix of a known alias or command name.
+ * Returns the command name or undefined.
  */
 export function resolveVoiceIntent(phrase: string, commands: ReadonlySet<string>): string | undefined {
   let rest = phrase
@@ -113,9 +115,16 @@ export function resolveVoiceIntent(phrase: string, commands: ReadonlySet<string>
   }
   if (!rest) return undefined
   if (commands.has(rest)) return rest
+  const singleWord = !rest.includes(" ")
+  if (singleWord && rest.length >= 4) {
+    for (const name of commands) {
+      if (name.startsWith(rest)) return name
+    }
+  }
   for (const [name, aliases] of Object.entries(voiceIntentAliases)) {
     if (!commands.has(name)) continue
     if (aliases.includes(rest)) return name
+    if (singleWord && rest.length >= 4 && aliases.some((alias) => alias.startsWith(rest))) return name
   }
   return undefined
 }

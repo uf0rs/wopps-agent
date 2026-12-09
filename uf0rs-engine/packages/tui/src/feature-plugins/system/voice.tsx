@@ -3,19 +3,15 @@ import { Show, createEffect, createMemo, onCleanup, onMount } from "solid-js"
 import { Spinner } from "../../component/spinner"
 import { usePromptRef } from "../../context/prompt"
 import { useTheme } from "../../context/theme"
-import { t, useInterfaceLanguage } from "../../i18n"
+import { t } from "../../i18n"
 import { DialogSelect, type DialogSelectOption, type DialogSelectRef } from "../../ui/dialog-select"
 import {
-  installSpeechLanguage,
+  commonSpeechLanguages,
   isVoiceSupported,
-  languageMenuItems,
-  openWindowsLanguageSettings,
   probeAudioDevices,
-  probeRecognizers,
   setAudioDevice,
   type AudioDevice,
   type EngineEvent,
-  type Recognizer,
 } from "../../voice/engine"
 import { routeTranscript } from "../../voice/routing"
 import {
@@ -37,6 +33,7 @@ import {
   voiceLastPhrase,
   voiceModes,
   voicePhase,
+  voiceStatus,
   type VoicePersisted,
 } from "../../voice/state"
 
@@ -100,7 +97,15 @@ function VoiceMenu(props: { context: Plugin.Context }) {
       const error = voiceError()
       return `${t("Error")}: ${error === "unsupported" ? t("Voice input works on Windows only") : error}`
     }
-    if (phase === "starting") return t("Starting the microphone…")
+    if (phase === "starting") {
+      const progress = voiceStatus()
+      if (progress?.code === "download") {
+        return `${t("Downloading voice model…")}${progress.percent === undefined ? "" : ` ${progress.percent}%`}`
+      }
+      if (progress?.code === "loading") return t("Loading voice model…")
+      if (progress?.code === "microphone") return t("Opening the microphone…")
+      return t("Starting the microphone…")
+    }
     if (phase === "listening") {
       const language = voiceLanguage()
       const phrase = voiceLastPhrase()
@@ -159,94 +164,42 @@ function VoiceMenu(props: { context: Plugin.Context }) {
     ]
   })
 
-  const openLanguageMenu = async () => {
-    toast.show({ variant: "info", message: t("Loading…"), duration: 2000 })
-    let installed: readonly Recognizer[]
-    try {
-      installed = await probeRecognizers()
-    } catch (cause) {
-      toast.show({ variant: "error", message: cause instanceof Error ? cause.message : String(cause) })
-      return
-    }
-    const items = languageMenuItems(installed)
-    const current = voiceLangPref() || voiceLanguage()
+  const openLanguageMenu = () => {
+    // Every language ships with the Whisper model, so nothing needs to be installed.
+    const current = voiceLangPref() || "auto"
+    const options: DialogSelectOption<string>[] = [
+      {
+        title: t("Auto detection"),
+        value: "auto",
+        description: t("Whisper detects the language of each phrase"),
+        footer: current === "auto" ? t("active") : "",
+        footerColor: theme.text.feedback.success.base,
+      },
+      ...commonSpeechLanguages.map((code): DialogSelectOption<string> => ({
+        title: languageLabel(code),
+        value: code,
+        description: code,
+        footer: current === code ? t("active") : "✓",
+        footerColor: theme.text.feedback.success.base,
+      })),
+    ]
     props.context.ui.dialog.show(() => (
       <DialogSelect
         title={t("Choose the recognition language")}
         renderFilter={false}
-        current={current || undefined}
-        options={[
-          ...items.map((item): DialogSelectOption<string> => ({
-            title: languageLabel(item.language),
-            value: item.language,
-            description: item.installed ? item.language : `${item.language} — ${t("not installed")}`,
-            footer: item.installed ? (item.language === voiceLanguage() ? t("active") : "✓") : t("install"),
-            footerColor: item.installed ? theme.text.feedback.success.base : theme.text.feedback.info.base,
-          })),
-          {
-            title: t("Windows language settings"),
-            value: "__settings__",
-            description: "ms-settings:regionlanguage",
-            footer: "↵",
-            footerColor: theme.text.muted,
-          },
-        ]}
+        current={current}
+        options={options}
         onSelect={(option) => {
-          if (option.value === "__settings__") {
-            openWindowsLanguageSettings()
-            props.context.ui.dialog.clear()
-            return
-          }
-          const item = items.find((entry) => entry.language === option.value)
-          if (!item) return
-          if (item.installed) {
-            applyVoiceLang(option.value)
-            props.context.ui.dialog.clear()
-            toast.show({
-              variant: "success",
-              message: `${t("Recognition language: ")}${languageLabel(option.value)}`,
-              duration: 4000,
-            })
-            return
-          }
-          void installLanguage(option.value)
+          applyVoiceLang(option.value === "auto" ? "" : option.value)
+          props.context.ui.dialog.clear()
+          toast.show({
+            variant: "success",
+            message: `${t("Recognition language: ")}${option.value === "auto" ? t("Auto detection") : languageLabel(option.value)}`,
+            duration: 4000,
+          })
         }}
       />
     ))
-  }
-
-  const installLanguage = async (lang: string) => {
-    const label = languageLabel(lang)
-    toast.show({
-      variant: "info",
-      message: `${t("Installing language: ")}${label}. ${t("Confirm the Windows prompt to continue")}`,
-      duration: 15_000,
-    })
-    let failure: unknown
-    try {
-      await installSpeechLanguage(lang)
-    } catch (cause) {
-      failure = cause
-    }
-    // The installer can die with its console while Windows finishes in the background, so the
-    // recognizer list is the source of truth for success.
-    let installed: readonly Recognizer[] = []
-    try {
-      installed = await probeRecognizers()
-    } catch {
-      // The next engine start probes again anyway.
-    }
-    if (installed.some((entry) => entry.language === lang)) {
-      applyVoiceLang(lang)
-      props.context.ui.dialog.clear()
-      toast.show({ variant: "success", message: `${t("Language installed: ")}${label}`, duration: 5000 })
-      return
-    }
-    toast.show({
-      variant: "error",
-      message: `${t("Language installation failed")}: ${failure instanceof Error ? failure.message : String(failure)}`,
-      duration: 10_000,
-    })
   }
 
   const openMicrophoneMenu = async () => {
@@ -299,7 +252,7 @@ function VoiceMenu(props: { context: Plugin.Context }) {
       return
     }
     if (value === "lang") {
-      void openLanguageMenu()
+      openLanguageMenu()
       return
     }
     if (value === "mic") {
@@ -466,21 +419,8 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     })
   })
 
-  // A recognizer for another language hears gibberish, so say once which pack is missing.
-  let warnedLanguage = false
-  createEffect(() => {
-    if (warnedLanguage || voicePhase() !== "listening") return
-    const recognizer = voiceLanguage()
-    if (!recognizer || recognizer.startsWith(useInterfaceLanguage()())) return
-    warnedLanguage = true
-    toast.show({
-      variant: "warning",
-      message: `${t("Recognition language: ")}${recognizer}${t(
-        " — install the matching Windows speech pack to understand this language.",
-      )}`,
-      duration: 15_000,
-    })
-  })
+  // A mismatch between interface and recognition language is a deliberate choice now that the
+  // model covers every language in the menu, so no warning is needed.
 
   onMount(() => {
     const modes = voiceModes()

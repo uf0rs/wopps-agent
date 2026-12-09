@@ -3,27 +3,27 @@ import fs from "node:fs"
 import {
   audioDevicesScript,
   commonSpeechLanguages,
-  ensureVoiceScript,
-  languageMenuItems,
+  ensureWhisperEngineScript,
   parseEngineLine,
-  powershellScript,
-  speechPackScript,
-  voiceScriptPath,
+  whisperEngineScript,
+  whisperEngineScriptPath,
 } from "../src/voice/engine"
 import { routeTranscript } from "../src/voice/routing"
 
 describe("voice engine protocol", () => {
   test("parses every recognizer event", () => {
-    expect(parseEngineLine('{"type":"ready","language":"ru-RU","display":"Russian","items":[{"language":"ru-RU","display":"Russian"}]}')).toEqual({
+    expect(
+      parseEngineLine('{"type":"ready","language":"ru-RU","display":"small","items":[{"language":"ru-RU","display":"Russian"}]}'),
+    ).toEqual({
       type: "ready",
       language: "ru-RU",
-      display: "Russian",
+      display: "small",
       available: [{ language: "ru-RU", display: "Russian" }],
     })
-    expect(parseEngineLine('{"type":"ready","language":"en-US"}')).toEqual({
+    expect(parseEngineLine('{"type":"ready","language":"auto"}')).toEqual({
       type: "ready",
-      language: "en-US",
-      display: "en-US",
+      language: "auto",
+      display: "auto",
       available: [],
     })
     expect(parseEngineLine('{"type":"result","text":"привет","confidence":0.87}')).toEqual({
@@ -31,11 +31,18 @@ describe("voice engine protocol", () => {
       text: "привет",
       confidence: 0.87,
     })
-    expect(parseEngineLine('{"type":"rejected","text":"шум"}')).toEqual({ type: "rejected", text: "шум" })
+    expect(parseEngineLine('{"type":"rejected","text":""}')).toEqual({ type: "rejected", text: "" })
     expect(parseEngineLine('{"type":"error","message":"no microphone"}')).toEqual({
       type: "error",
       message: "no microphone",
     })
+    expect(parseEngineLine('{"type":"status","code":"download","percent":42}')).toEqual({
+      type: "status",
+      code: "download",
+      percent: 42,
+    })
+    expect(parseEngineLine('{"type":"status","code":"loading"}')).toEqual({ type: "status", code: "loading" })
+    expect(parseEngineLine('{"type":"status","code":"mystery"}')).toBeUndefined()
   })
 
   test("tolerates noise, BOM and incomplete payloads", () => {
@@ -53,16 +60,23 @@ describe("voice engine protocol", () => {
     expect(parseEngineLine('{"type":"error"}')).toEqual({ type: "error", message: "Speech engine failed" })
   })
 
-  test("ships an ASCII-only PowerShell script with the recognizer wired up", () => {
-    expect([...powershellScript].every((character) => character.charCodeAt(0) < 128)).toBe(true)
-    expect(powershellScript).toContain("InstalledRecognizers")
-    expect(powershellScript).toContain("DictationGrammar")
-    expect(powershellScript).toContain("RecognizeAsync")
-    expect(powershellScript).toContain("SetInputToDefaultAudioDevice")
-    expect(powershellScript).toContain("UF0RS_VOICE_LANG")
-    expect(powershellScript).toContain("ListOnly")
-    expect(powershellScript).toContain("EndSilenceTimeout")
-    expect(powershellScript).toContain("param(")
+  test("ships an ASCII-only Whisper engine script wired for mic, wav tests and stop", () => {
+    expect([...whisperEngineScript].every((character) => character.charCodeAt(0) < 128)).toBe(true)
+    expect(whisperEngineScript).toContain("faster_whisper")
+    expect(whisperEngineScript).toContain("WhisperModel")
+    expect(whisperEngineScript).toContain("InputStream")
+    expect(whisperEngineScript).toContain("transcribe")
+    expect(whisperEngineScript).toContain("UF0RS_VOICE_LANG")
+    expect(whisperEngineScript).toContain("UF0RS_VOICE_WAV")
+    expect(whisperEngineScript).toContain("UF0RS_VOICE_MODEL")
+    expect(whisperEngineScript).toContain('"stop"')
+  })
+
+  test("writes the Whisper engine script to a stable path", () => {
+    const file = ensureWhisperEngineScript()
+    expect(file).toBe(whisperEngineScriptPath())
+    expect(fs.readFileSync(file, "utf8")).toBe(whisperEngineScript)
+    expect(ensureWhisperEngineScript()).toBe(file)
   })
 
   test("ships an ASCII-only microphone helper with enumeration and default switching", () => {
@@ -74,33 +88,14 @@ describe("voice engine protocol", () => {
     expect(audioDevicesScript).toContain("FriendlyNameKey")
   })
 
-  test("ships an ASCII-only speech pack installer that self-elevates", () => {
-    expect([...speechPackScript].every((character) => character.charCodeAt(0) < 128)).toBe(true)
-    expect(speechPackScript).toContain("Add-WindowsCapability")
-    expect(speechPackScript).toContain("RunAs")
-    expect(speechPackScript).toContain("Language.Speech")
-    expect(speechPackScript).toContain("Language.Basic")
-  })
-
-  test("language menu merges common languages with whatever is installed", () => {
-    const items = languageMenuItems([
-      { language: "fr-FR", display: "fr-FR" },
-      { language: "pl-PL", display: "Polish" },
-    ])
-    const installed = new Map(items.map((item) => [item.language, item.installed]))
-    expect(installed.get("ru-RU")).toBe(false)
-    expect(installed.get("en-US")).toBe(false)
-    expect(installed.get("fr-FR")).toBe(true)
-    expect(installed.get("pl-PL")).toBe(true) // installed but outside the common list
-    expect(commonSpeechLanguages).toContain("uk-UA")
-    expect(items.length).toBe(commonSpeechLanguages.length + 1)
-  })
-
-  test("writes the recognizer script to a stable path", () => {
-    const file = ensureVoiceScript()
-    expect(file).toBe(voiceScriptPath())
-    expect(fs.readFileSync(file, "utf8")).toBe(powershellScript)
-    expect(ensureVoiceScript()).toBe(file)
+  test("the language menu covers the requested languages and stays inside Whisper's set", () => {
+    expect(commonSpeechLanguages).toContain("ru-RU")
+    expect(commonSpeechLanguages).toContain("en-US")
+    expect(commonSpeechLanguages).toContain("fr-FR")
+    expect(commonSpeechLanguages).toContain("kk-KZ")
+    for (const language of commonSpeechLanguages) {
+      expect(language).toMatch(/^[a-z]{2,3}-[A-Z]{2}$/)
+    }
   })
 })
 
@@ -209,6 +204,22 @@ describe("voice routing", () => {
     expect(routeTranscript("открой сессии", { text: false, commands: true }, new Set(["help"]))).toEqual({
       type: "send",
       text: "открой сессии",
+    })
+    // Whisper clips short phrases ("открой сесси"); a prefix still resolves.
+    expect(routeTranscript("открой сесси", { text: false, commands: true }, known)).toEqual({
+      type: "command",
+      name: "sessions",
+      input: "",
+    })
+    expect(routeTranscript("моде", { text: false, commands: true }, known)).toEqual({
+      type: "command",
+      name: "models",
+      input: "",
+    })
+    // Short leftovers stay messages instead of guessing.
+    expect(routeTranscript("се", { text: false, commands: true }, known)).toEqual({
+      type: "send",
+      text: "се",
     })
   })
 })
