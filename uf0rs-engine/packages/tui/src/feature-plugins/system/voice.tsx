@@ -9,6 +9,7 @@ import {
   installSpeechLanguage,
   isVoiceSupported,
   languageMenuItems,
+  openWindowsLanguageSettings,
   probeAudioDevices,
   probeRecognizers,
   setAudioDevice,
@@ -174,14 +175,28 @@ function VoiceMenu(props: { context: Plugin.Context }) {
         title={t("Choose the recognition language")}
         renderFilter={false}
         current={current || undefined}
-        options={items.map((item): DialogSelectOption<string> => ({
-          title: languageLabel(item.language),
-          value: item.language,
-          description: item.installed ? item.language : `${item.language} — ${t("not installed")}`,
-          footer: item.installed ? (item.language === voiceLanguage() ? t("active") : "✓") : t("install"),
-          footerColor: item.installed ? theme.text.feedback.success.base : theme.text.feedback.info.base,
-        }))}
+        options={[
+          ...items.map((item): DialogSelectOption<string> => ({
+            title: languageLabel(item.language),
+            value: item.language,
+            description: item.installed ? item.language : `${item.language} — ${t("not installed")}`,
+            footer: item.installed ? (item.language === voiceLanguage() ? t("active") : "✓") : t("install"),
+            footerColor: item.installed ? theme.text.feedback.success.base : theme.text.feedback.info.base,
+          })),
+          {
+            title: t("Windows language settings"),
+            value: "__settings__",
+            description: "ms-settings:regionlanguage",
+            footer: "↵",
+            footerColor: theme.text.muted,
+          },
+        ]}
         onSelect={(option) => {
+          if (option.value === "__settings__") {
+            openWindowsLanguageSettings()
+            props.context.ui.dialog.clear()
+            return
+          }
           const item = items.find((entry) => entry.language === option.value)
           if (!item) return
           if (item.installed) {

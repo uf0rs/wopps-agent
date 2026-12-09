@@ -588,27 +588,29 @@ if (-not $isAdmin) {
 }
 
 try {
-  $speech = "Language.Speech~~~" + $Lang + "~0.0.1"
-  try {
-    Add-WindowsCapability -Online -Name $speech -ErrorAction Stop | Out-Null
-  } catch {
-    # The well-known name can differ between builds; ask Windows for the real one.
-    $found = Get-WindowsCapability -Online |
-      Where-Object { $_.Name -like ("*" + $Lang + "*Speech*") -or $_.Name -like ("*Speech*" + $Lang + "*") } |
-      Select-Object -First 1
-    if (-not $found) {
-      $found = Get-WindowsCapability -Online |
-        Where-Object { $_.Name -like ("*" + $Lang + "*") -and $_.Name -notlike "*Font*" -and $_.Name -notlike "*OCR*" -and $_.Name -notlike "*Handwriting*" } |
-        Select-Object -First 1
+  # Ask Windows for the exact capability name: suffixes differ between builds (0.0.1 vs 0.0.1.0).
+  $all = Get-WindowsCapability -Online
+  $speech = $all | Where-Object { $_.Name -like ("Language.Speech~~~" + $Lang + "~*") } | Select-Object -First 1
+  if (-not $speech) {
+    Emit @{ type = "install"; ok = $false; message = ("This Windows does not offer a speech pack for " + $Lang) }
+    exit 1
+  }
+  if ($speech.State -ne "Installed") {
+    Add-WindowsCapability -Online -Name $speech.Name -ErrorAction Stop | Out-Null
+    $check = Get-WindowsCapability -Online -Name $speech.Name
+    if ($check.State -ne "Installed") {
+      Emit @{ type = "install"; ok = $false; message = ("Install finished with state: " + $check.State) }
+      exit 1
     }
-    if (-not $found) { throw }
-    Add-WindowsCapability -Online -Name $found.Name -ErrorAction Stop | Out-Null
   }
   # The recognizer registers once the base language basics are present too (best effort).
   try {
-    Add-WindowsCapability -Online -Name ("Language.Basic~~~" + $Lang + "~0.0.1") -ErrorAction Stop | Out-Null
+    $basic = $all | Where-Object { $_.Name -like ("Language.Basic~~~" + $Lang + "~*") } | Select-Object -First 1
+    if ($basic -and $basic.State -ne "Installed") {
+      Add-WindowsCapability -Online -Name $basic.Name -ErrorAction Stop | Out-Null
+    }
   } catch { }
-  Emit @{ type = "install"; ok = $true; message = $speech }
+  Emit @{ type = "install"; ok = $true; message = $speech.Name }
   exit 0
 } catch {
   Emit @{ type = "install"; ok = $false; message = $_.Exception.Message }
@@ -635,6 +637,15 @@ export async function installSpeechLanguage(language: string): Promise<void> {
     }
   }
   throw new Error("The installer returned no result")
+}
+
+/** Opens the Windows language settings as the manual fallback when a pack is not offered. */
+export function openWindowsLanguageSettings(): void {
+  try {
+    spawn("explorer.exe", ["ms-settings:regionlanguage"], { windowsHide: true, stdio: "ignore" }).unref()
+  } catch {
+    // The settings URI is unavailable on some builds; the menu stays usable without it.
+  }
 }
 
 export class VoiceEngine implements VoiceEngineHandle {
