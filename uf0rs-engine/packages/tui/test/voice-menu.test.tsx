@@ -36,6 +36,7 @@ test("/voice toggles dictation and commands and routes phrases like typed input"
   resetVoiceState()
   const engine = fakeEngine()
   setVoiceEngineFactory(engine.factory)
+  let promptPosts = 0
   await using state = await tmpdir()
   const location = { directory, project: { id: "project", directory, canonical: directory } }
   const session = {
@@ -77,6 +78,20 @@ test("/voice toggles dictation and commands and routes phrases like typed input"
         })
       if (url.pathname === "/api/command") return json({ location, data: [] })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === `/api/session/${session.id}/prompt` && request.method === "POST") {
+        const body = await request.json()
+        promptPosts += 1
+        return json({
+          data: {
+            id: body.id,
+            sessionID: session.id,
+            type: "user",
+            time: { created: 10 },
+            payload: { text: body.text },
+            delivery: "steer",
+          },
+        })
+      }
       if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
         return json({ data: [], cursor: {} })
       const type = url.pathname.match(/^\/api\/session\/[^/]+\/(agent|model|command)$/)?.[1]
@@ -131,6 +146,28 @@ test("/voice toggles dictation and commands and routes phrases like typed input"
     await setup.waitForFrame((frame) => !frame.includes("Select model"))
     await setup.waitForFrame((frame) => frame.includes("hello voice") && frame.includes("voice·tc"))
     expect(voicePhase()).toBe("listening")
+
+    // Auto-send: a dictated phrase with no dialog open goes out after 3 s of silence.
+    engine.emit({ type: "result", text: "auto send me", confidence: 0.9 })
+    await setup.waitForFrame((frame) => frame.includes("auto send me"))
+    const until = Date.now() + 8000
+    let autoSent = false
+    while (Date.now() < until) {
+      await setup.renderOnce()
+      // After the send the phrase may still be visible as the admitted message in the chat;
+      // only the composer rows (right below "compose") prove it left the prompt.
+      const lines = setup.captureCharFrame().split("\n")
+      const composeAt = lines.findIndex((row) => row.includes("compose"))
+      const composing =
+        composeAt >= 0 && lines.slice(composeAt, composeAt + 8).some((row) => row.includes("auto send me"))
+      if (promptPosts > 0 && !composing) {
+        autoSent = true
+        break
+      }
+      await Bun.sleep(200)
+    }
+    expect(autoSent).toBe(true)
+    expect(promptPosts).toBeGreaterThan(0)
   } finally {
     resetVoiceState()
   }

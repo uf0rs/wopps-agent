@@ -4,6 +4,7 @@ import { Spinner } from "../../component/spinner"
 import { usePromptRef } from "../../context/prompt"
 import { useTheme } from "../../context/theme"
 import { t } from "../../i18n"
+import { useDialog } from "../../ui/dialog"
 import { DialogSelect, type DialogSelectOption, type DialogSelectRef } from "../../ui/dialog-select"
 import {
   commonSpeechLanguages,
@@ -304,7 +305,12 @@ function VoiceMenu(props: { context: Plugin.Context }) {
 
 function VoiceCommands(props: { context: Plugin.Context }) {
   const promptRef = usePromptRef()
+  const dialogs = useDialog()
   const toast = props.context.ui.toast
+
+  // Silence after dictation that equals this sends the message, like dictating + Enter.
+  const AUTO_SEND_DELAY = 3000
+  let pendingSend: { text: string; timer: ReturnType<typeof setTimeout> } | undefined
 
   const commandNames = () => {
     const names = new Set<string>()
@@ -316,6 +322,26 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     return names
   }
 
+  // Arms the send-after-silence timer for the exact text dictation left in the prompt.
+  const scheduleAutoSend = (text: string) => {
+    if (pendingSend) clearTimeout(pendingSend.timer)
+    pendingSend = {
+      text,
+      timer: setTimeout(() => {
+        const armed = pendingSend
+        pendingSend = undefined
+        if (!armed) return
+        const ref = promptRef.current
+        // Only fire when the prompt still holds exactly what dictation left: a manual edit
+        // or an open dialog means the user wants to stay in control.
+        if (!ref || ref.current.text !== armed.text) return
+        if (dialogs.stack.length > 0) return
+        ref.submit()
+        toast.show({ variant: "info", title: "🎤", message: armed.text, duration: 4000 })
+      }, AUTO_SEND_DELAY),
+    }
+  }
+
   const insert = (text: string) => {
     const ref = promptRef.current
     if (!ref) {
@@ -324,7 +350,9 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     }
     const current = ref.current
     const base = current.text
-    ref.set({ ...current, text: base ? (/\s$/.test(base) ? base + text : `${base} ${text}`) : text })
+    const next = base ? (/\s$/.test(base) ? base + text : `${base} ${text}`) : text
+    ref.set({ ...current, text: next })
+    scheduleAutoSend(next)
   }
 
   // Sends the phrase the way Enter would, extending whatever is already typed.
@@ -384,7 +412,10 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     else if (action.type === "command") runCommand(action.name, action.input)
   }
   setVoiceSink(sink)
-  onCleanup(() => clearVoiceSink(sink))
+  onCleanup(() => {
+    clearVoiceSink(sink)
+    if (pendingSend) clearTimeout(pendingSend.timer)
+  })
 
   props.context.keymap.layer(() => ({
     mode: "global",
