@@ -415,7 +415,7 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     toast.show({
       variant: "error",
       message: value === "unsupported" ? t("Voice input works on Windows only") : value,
-      duration: 10_000,
+      duration: 30_000,
     })
   })
 

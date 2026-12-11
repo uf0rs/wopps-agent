@@ -248,13 +248,33 @@ def transcribe(model, audio, language):
     return text, confidence
 
 
-def run_wav(model, language, path_name):
+def wait_for_stop():
+    stop = threading.Event()
+
+    def watch_stdin():
+        try:
+            for line in sys.stdin:
+                if line.strip() == "stop":
+                    break
+        except Exception:
+            pass
+        stop.set()
+
+    threading.Thread(target=watch_stdin, daemon=True).start()
+    while not stop.is_set():
+        time.sleep(0.1)
+
+
+def run_wav(model, size, language, path_name):
+    emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
     audio = read_wav(path_name)
     text, confidence = transcribe(model, audio, language)
     if text:
         emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
     else:
         emit({"type": "rejected", "text": ""})
+    # A wav run is a test harness: stay alive until stopped so the host sees a normal lifecycle.
+    wait_for_stop()
 
 
 def run_microphone(model, size, language):
@@ -383,7 +403,7 @@ def main():
     wav_path = os.environ.get("UF0RS_VOICE_WAV")
     size, model = load_model()
     if wav_path:
-        run_wav(model, language, wav_path)
+        run_wav(model, size, language, wav_path)
         return
     emit({"type": "status", "code": "microphone"})
     run_microphone(model, size, language)
@@ -743,12 +763,16 @@ export class VoiceEngine implements VoiceEngineHandle {
   start(): void {
     if (this.child) return
     const file = ensureWhisperEngineScript()
+    const wavFile = this.options.wavFile ?? process.env.UF0RS_VOICE_WAV
     const env: NodeJS.ProcessEnv = {
       ...process.env,
+      // Pin the model cache inside the WOPPS home: the TUI may not inherit the cache variables
+      // the shell tools get, and a missing pin would trigger a 460 MB re-download.
+      HF_HOME: process.env.HF_HOME ?? path.join(os.homedir(), ".uf0rs", "huggingface"),
       UF0RS_VOICE_LANG: this.options.lang ?? "",
       UF0RS_VOICE_MODEL: process.env.UF0RS_VOICE_MODEL || "small",
     }
-    if (this.options.wavFile) env.UF0RS_VOICE_WAV = this.options.wavFile
+    if (wavFile) env.UF0RS_VOICE_WAV = wavFile
     const child = spawn("python", [file], {
       windowsHide: true,
       stdio: ["pipe", "pipe", "pipe"],
@@ -762,7 +786,10 @@ export class VoiceEngine implements VoiceEngineHandle {
       this.stderr = (this.stderr + chunk.toString()).slice(-4000)
     })
     child.once("error", (cause) => {
-      this.stderr = (this.stderr + "\n" + cause.message).slice(-4000)
+      const missing = (cause as NodeJS.ErrnoException).code === "ENOENT"
+      this.stderr = missing
+        ? "Python is required for voice input. Install Python 3.10 or newer and keep it on PATH."
+        : (this.stderr + "\n" + cause.message).slice(-4000)
       if (this.child !== child) return
       this.child = undefined
       this.handlers.onExit(null, this.stderr)
