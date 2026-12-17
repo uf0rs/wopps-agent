@@ -40,6 +40,8 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
   expect(fs.existsSync(wav)).toBe(true)
 
   process.env.UF0RS_VOICE_WAV = wav
+  // Pin the small model: it is always cached and the e2e must not pull the large default.
+  process.env.UF0RS_VOICE_MODEL = "small"
   resetVoiceState()
   await using state = await tmpdir()
   const location = { directory, project: { id: "project", directory, canonical: directory } }
@@ -111,5 +113,6 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
   } finally {
     resetVoiceState()
     delete process.env.UF0RS_VOICE_WAV
+    delete process.env.UF0RS_VOICE_MODEL
   }
 })

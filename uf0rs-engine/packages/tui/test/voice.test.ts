@@ -70,6 +70,11 @@ describe("voice engine protocol", () => {
     expect(whisperEngineScript).toContain("UF0RS_VOICE_WAV")
     expect(whisperEngineScript).toContain("UF0RS_VOICE_MODEL")
     expect(whisperEngineScript).toContain('"stop"')
+    expect(whisperEngineScript).toContain("BEAM_SIZE")
+    expect(whisperEngineScript).toContain("RECENT_KEEP_MS")
+    expect(whisperEngineScript).toContain("nonlocal sticky")
+    expect(whisperEngineScript).toContain("language_probability")
+    expect(whisperEngineScript).toContain("NOISE_FACTOR")
   })
 
   test("writes the Whisper engine script to a stable path", () => {

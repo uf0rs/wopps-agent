@@ -152,11 +152,19 @@ except Exception:
 SAMPLE_RATE = 16000
 FRAME_MS = 30
 TRIGGER_FRAMES = 3
-SPEECH_RMS = 0.012
-END_SILENCE_MS = 500
+# Adaptive speech gate: start from a quiet-room estimate and follow the noise floor so quiet
+# speakers still trigger while a loud room does not fire on every sound.
+SPEECH_MIN_RMS = 0.004
+NOISE_FACTOR = 4.0
+NOISE_EMA = 0.95
+NOISE_CAP = 0.04
+END_SILENCE_MS = 700
+RECENT_KEEP_MS = 300
 KEEP_TAIL_MS = 250
 MIN_UTTERANCE_S = 0.15
 MAX_UTTERANCE_S = 20
+BEAM_SIZE = 2
+DEFAULT_MODEL = "small"
 
 
 def emit(payload):
@@ -221,17 +229,27 @@ def read_wav(path_name):
 def load_model():
     from faster_whisper import WhisperModel
 
-    size = os.environ.get("UF0RS_VOICE_MODEL", "small")
+    preferred = os.environ.get("UF0RS_VOICE_MODEL") or DEFAULT_MODEL
+    threads = min(16, os.cpu_count() or 4)
     emit({"type": "status", "code": "loading"})
-    model = WhisperModel(size, device="cpu", compute_type="int8", cpu_threads=min(16, os.cpu_count() or 4))
-    return size, model
+    try:
+        model = WhisperModel(preferred, device="cpu", compute_type="int8", cpu_threads=threads)
+    except Exception:
+        if preferred == DEFAULT_MODEL:
+            raise
+        # The preferred model may be unavailable on this machine or network; degrade instead
+        # of failing so voice keeps working.
+        emit({"type": "status", "code": "loading"})
+        model = WhisperModel(DEFAULT_MODEL, device="cpu", compute_type="int8", cpu_threads=threads)
+    return preferred, model
 
 
-def transcribe(model, audio, language):
+def transcribe(model, audio, language, sticky=None):
+    effective = sticky or language
     segments, info = model.transcribe(
         audio,
-        language=language,
-        beam_size=1,
+        language=effective,
+        beam_size=BEAM_SIZE,
         temperature=0.0,
         vad_filter=True,
         vad_parameters={"min_silence_duration_ms": 300},
@@ -245,7 +263,7 @@ def transcribe(model, audio, language):
     text = " ".join(parts).strip()
     average = getattr(info, "avg_logprob", -1.0)
     confidence = max(0.2, min(0.95, math.exp(average)))
-    return text, confidence
+    return text, confidence, info
 
 
 def wait_for_stop():
@@ -268,7 +286,7 @@ def wait_for_stop():
 def run_wav(model, size, language, path_name):
     emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
     audio = read_wav(path_name)
-    text, confidence = transcribe(model, audio, language)
+    text, confidence, _info = transcribe(model, audio, language)
     if text:
         emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
     else:
@@ -318,11 +336,18 @@ def run_microphone(model, size, language):
     in_speech = False
     loud = 0
     quiet = 0
+    noise = 0.002
+    sticky = None
 
     def decode(piece_audio):
+        nonlocal sticky
         if piece_audio is None or len(piece_audio) < int(SAMPLE_RATE * MIN_UTTERANCE_S):
             return
-        text, confidence = transcribe(model, piece_audio, language)
+        text, confidence, info = transcribe(model, piece_audio, language, sticky)
+        # Auto mode locks onto the first confident detection so short phrases stop flip-flopping
+        # between languages mid-dictation, and later phrases skip the expensive detection pass.
+        if language is None and getattr(info, "language_probability", 0.0) >= 0.5:
+            sticky = info.language
         if text:
             emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
         else:
@@ -342,15 +367,18 @@ def run_microphone(model, size, language):
         for start in range(0, len(x), frame):
             piece = x[start : start + frame]
             rms = float(np.sqrt(np.mean(np.square(piece)))) if len(piece) else 0.0
-            if rms >= SPEECH_RMS:
+            threshold = max(SPEECH_MIN_RMS, min(noise * NOISE_FACTOR, NOISE_CAP))
+            if rms >= threshold:
                 loud += 1
                 quiet = 0
             else:
                 quiet += 1
                 loud = 0
+                # Track the room only while it is quiet, so speech never inflates the floor.
+                noise = NOISE_EMA * noise + (1 - NOISE_EMA) * rms
             recent.append(piece)
             recent_len += len(piece)
-            keep = int(SAMPLE_RATE * (TRIGGER_FRAMES + 1) * FRAME_MS / 1000)
+            keep = int(SAMPLE_RATE * RECENT_KEEP_MS / 1000)
             while recent_len > keep and not in_speech:
                 recent_len -= len(recent.pop(0))
             if not in_speech and loud >= TRIGGER_FRAMES:
@@ -770,7 +798,8 @@ export class VoiceEngine implements VoiceEngineHandle {
       // the shell tools get, and a missing pin would trigger a 460 MB re-download.
       HF_HOME: process.env.HF_HOME ?? path.join(os.homedir(), ".uf0rs", "huggingface"),
       UF0RS_VOICE_LANG: this.options.lang ?? "",
-      UF0RS_VOICE_MODEL: process.env.UF0RS_VOICE_MODEL || "small",
+      // The engine owns the model default (with its own fallback chain); pass overrides through.
+      ...(process.env.UF0RS_VOICE_MODEL ? { UF0RS_VOICE_MODEL: process.env.UF0RS_VOICE_MODEL } : {}),
     }
     if (wavFile) env.UF0RS_VOICE_WAV = wavFile
     const child = spawn("python", [file], {
