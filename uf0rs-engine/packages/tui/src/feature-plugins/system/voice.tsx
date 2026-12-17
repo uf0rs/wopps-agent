@@ -19,6 +19,7 @@ import {
   armVoiceTest,
   applyVoiceDevice,
   applyVoiceLang,
+  applyVoiceModel,
   applyVoiceModes,
   bindVoicePersistence,
   clearVoiceSink,
@@ -32,6 +33,7 @@ import {
   voiceLangPref,
   voiceLanguage,
   voiceLastPhrase,
+  voiceModelPref,
   voiceModes,
   voicePhase,
   voiceStatus,
@@ -153,6 +155,13 @@ function VoiceMenu(props: { context: Plugin.Context }) {
         footerColor: theme.text.feedback.success.base,
       },
       {
+        title: t("Recognition quality"),
+        value: "quality",
+        description: voiceModelPref() === "medium" ? t("Accurate (medium)") : t("Fast (small)"),
+        footer: voiceModelPref() === "medium" ? t("Accurate") : t("Fast"),
+        footerColor: theme.text.feedback.info.base,
+      },
+      {
         title: t("Microphone test"),
         value: "test",
         description: t("Speak one phrase — it will show up as a toast"),
@@ -247,6 +256,43 @@ function VoiceMenu(props: { context: Plugin.Context }) {
     ))
   }
 
+  const openQualityMenu = () => {
+    const current = voiceModelPref() === "medium" ? "medium" : "small"
+    const options: DialogSelectOption<string>[] = [
+      {
+        title: t("Fast (small)"),
+        value: "small",
+        description: t("Reacts in about a second, good for commands"),
+        footer: current === "small" ? t("active") : "",
+        footerColor: theme.text.feedback.success.base,
+      },
+      {
+        title: t("Accurate (medium)"),
+        value: "medium",
+        description: t("Noticeably better on accents and mixed speech, slower"),
+        footer: current === "medium" ? t("active") : "",
+        footerColor: theme.text.feedback.success.base,
+      },
+    ]
+    props.context.ui.dialog.show(() => (
+      <DialogSelect
+        title={t("Recognition quality")}
+        renderFilter={false}
+        current={current}
+        options={options}
+        onSelect={(option) => {
+          applyVoiceModel(option.value === "small" ? "" : option.value)
+          props.context.ui.dialog.clear()
+          toast.show({
+            variant: "success",
+            message: `${t("Recognition quality")}: ${option.value === "small" ? t("Fast (small)") : t("Accurate (medium)")}`,
+            duration: 4000,
+          })
+        }}
+      />
+    ))
+  }
+
   const activate = (value: string) => {
     if (value === "text" || value === "commands") {
       setVoiceMode(value, !voiceModes()[value])
@@ -258,6 +304,10 @@ function VoiceMenu(props: { context: Plugin.Context }) {
     }
     if (value === "mic") {
       void openMicrophoneMenu()
+      return
+    }
+    if (value === "quality") {
+      openQualityMenu()
       return
     }
     if (value === "test") {
@@ -465,7 +515,7 @@ export default Plugin.define({
   id: "uf0rs.voice",
   setup(context) {
     const [persisted, save] = context.storage.store<VoicePersisted>("voice", {
-      initial: { text: false, commands: false, lang: "", device: "" },
+      initial: { text: false, commands: false, lang: "", device: "", model: "" },
     })
     bindVoicePersistence((prefs) => {
       void save((draft) => {
@@ -473,6 +523,7 @@ export default Plugin.define({
         draft.commands = prefs.commands
         draft.lang = prefs.lang
         draft.device = prefs.device
+        draft.model = prefs.model
       }).catch(() => undefined)
     })
     // Loads persisted preferences without touching the microphone; VoiceCommands starts it on mount.
@@ -481,6 +532,7 @@ export default Plugin.define({
       commands: persisted.commands,
       lang: persisted.lang,
       device: persisted.device,
+      model: persisted.model ?? "",
     })
     context.ui.slot({ append: "prompt.footer.status", render: () => <VoiceStatus /> })
     context.ui.slot({ append: "app", render: () => <VoiceCommands context={context} /> })

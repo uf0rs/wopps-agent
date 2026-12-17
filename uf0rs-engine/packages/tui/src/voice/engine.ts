@@ -34,6 +34,8 @@ export interface VoiceEngineHandle {
 export interface VoiceEngineOptions {
   /** Recognition language culture ("ru-RU"); empty means auto-detect. */
   readonly lang?: string
+  /** Whisper model size: "" (small, fast) or "medium" (accurate, slower). */
+  readonly model?: string
   /** Test hook: transcribe this wav file instead of opening the microphone. */
   readonly wavFile?: string
 }
@@ -391,8 +393,9 @@ def run_microphone(model, size, language):
             clip.append(piece)
             clip_len += len(piece)
             if quiet * FRAME_MS >= END_SILENCE_MS:
-                tail = int(SAMPLE_RATE * KEEP_TAIL_MS / 1000)
-                trimmed_len = max(0, clip_len - tail - quiet * frame)
+                # Drop only the trailing silence; cutting deeper would chew the last word
+                # (the bug that turned "browser" into "brauzi").
+                trimmed_len = max(0, clip_len - quiet * frame)
                 produced = []
                 used = 0
                 for part in clip:
@@ -799,7 +802,9 @@ export class VoiceEngine implements VoiceEngineHandle {
       HF_HOME: process.env.HF_HOME ?? path.join(os.homedir(), ".uf0rs", "huggingface"),
       UF0RS_VOICE_LANG: this.options.lang ?? "",
       // The engine owns the model default (with its own fallback chain); pass overrides through.
-      ...(process.env.UF0RS_VOICE_MODEL ? { UF0RS_VOICE_MODEL: process.env.UF0RS_VOICE_MODEL } : {}),
+      ...((this.options.model ?? process.env.UF0RS_VOICE_MODEL)
+        ? { UF0RS_VOICE_MODEL: this.options.model || process.env.UF0RS_VOICE_MODEL }
+        : {}),
     }
     if (wavFile) env.UF0RS_VOICE_WAV = wavFile
     const child = spawn("python", [file], {

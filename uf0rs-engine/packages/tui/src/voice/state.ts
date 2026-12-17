@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+﻿import { createSignal } from "solid-js"
 import {
   defaultVoiceEngineFactory,
   isVoiceSupported,
@@ -17,6 +17,8 @@ export interface VoicePersisted {
   commands: boolean
   lang: string
   device: string
+  /** Recognition quality: "" (small, fast) or "medium" (accurate, slower). */
+  model: string
 }
 
 const [voicePhase, setVoicePhase] = createSignal<VoicePhase>("off")
@@ -27,6 +29,7 @@ const [voiceLastPhrase, setVoiceLastPhrase] = createSignal("")
 const [voiceAvailable, setVoiceAvailable] = createSignal<readonly Recognizer[]>([])
 const [voiceLangPref, setVoiceLangPref] = createSignal("")
 const [voiceDevicePref, setVoiceDevicePref] = createSignal("")
+const [voiceModelPref, setVoiceModelPref] = createSignal("")
 const [voiceStatus, setVoiceStatus] = createSignal<{ readonly code: string; readonly percent?: number } | undefined>(
   undefined,
 )
@@ -72,6 +75,7 @@ export function initVoiceState(prefs: VoicePersisted): void {
   setVoiceModes({ text: prefs.text, commands: prefs.commands })
   setVoiceLangPref(prefs.lang)
   setVoiceDevicePref(prefs.device)
+  setVoiceModelPref(prefs.model ?? "")
 }
 
 function save(): void {
@@ -80,6 +84,7 @@ function save(): void {
     commands: voiceModes().commands,
     lang: voiceLangPref(),
     device: voiceDevicePref(),
+    model: voiceModelPref(),
   })
 }
 
@@ -144,6 +149,14 @@ export function applyVoiceDevice(id: string): void {
   restartVoice()
 }
 
+/** Picks the recognition quality: "" (small, fast) or "medium" (accurate, slower). */
+export function applyVoiceModel(model: string): void {
+  if (voiceModelPref() === model) return
+  setVoiceModelPref(model)
+  save()
+  restartVoice()
+}
+
 /**
  * Arms a one-shot microphone test: the next recognized phrase resolves the promise, a rejection
  * or the timeout resolves it with undefined, and the result never reaches the prompt. When no
@@ -175,7 +188,7 @@ function spawnVoice(): void {
     readyTimer = undefined
   }
   setVoicePhase("starting")
-  engine = factory({ onEvent: handleEvent, onExit: handleExit }, { lang: voiceLangPref() || undefined })
+  engine = factory({ onEvent: handleEvent, onExit: handleExit }, { lang: voiceLangPref() || undefined, model: voiceModelPref() || undefined })
   engine.start()
   readyTimer = setTimeout(() => {
     readyTimer = undefined
@@ -275,6 +288,7 @@ export function resetVoiceState(): void {
   setVoiceAvailable([])
   setVoiceLangPref("")
   setVoiceDevicePref("")
+  setVoiceModelPref("")
   setVoiceStatus(undefined)
 }
 
@@ -287,5 +301,6 @@ export {
   voiceAvailable,
   voiceLangPref,
   voiceDevicePref,
+  voiceModelPref,
   voiceStatus,
 }
