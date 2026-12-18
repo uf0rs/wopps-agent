@@ -19,6 +19,7 @@ Built-in montage: **`/montage`** turns a single sentence into a finished MP4 —
 - **Web** — fetch pages and run web searches on demand.
 - **Images** — generate pictures from a description.
 - **Skills, MCP and more** — reusable skills, MCP servers and their resources, document artifacts, reminders and schedules (`schedule_*`).
+- **User memory** — WOPPS remembers what matters about the user in `~/.config/uf0rs/instructions/user-profile.md` (communication style, preferences, context) and adapts to them.
 - **Computer control** — open and close apps, read the active window, capture the desktop, send keystrokes — through the local UF0RS STUDIO MCP bridge.
 - **Video montage** — `/montage`: brief → storyboard → voice → music → MP4, see below.
 - **Voice** — `/voice`: dictate text and run voice commands with the offline Whisper model (ru/en/fr and a hundred more languages); both modes toggle in one menu.
