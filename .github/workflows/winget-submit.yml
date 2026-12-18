@@ -6,7 +6,7 @@ on:
       tag:
         description: Published release tag to submit
         required: true
-        default: v0.3.36
+        default: v0.3.37
         type: string
 
 permissions:
@@ -47,12 +47,16 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           $manifestDirectory = Join-Path $env:RUNNER_TEMP "winget"
+          $releaseDirectory = Join-Path $env:RUNNER_TEMP "release"
           New-Item -ItemType Directory -Force -Path $manifestDirectory | Out-Null
-          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern "checksums.txt" --dir $manifestDirectory
+          New-Item -ItemType Directory -Force -Path $releaseDirectory | Out-Null
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern "checksums.txt" --dir $releaseDirectory
           if ($LASTEXITCODE -ne 0) {
             throw "Could not download checksums.txt for $env:RELEASE_TAG."
           }
-          node scripts/winget-manifests.js --version $env:RELEASE_TAG --checksums (Join-Path $manifestDirectory "checksums.txt") --out $manifestDirectory
+          # The manifest directory must contain only the three manifest YAMLs: WinGetCreate
+          # treats a stray checksums.txt as the manifest root and rejects the folder.
+          node scripts/winget-manifests.js --version $env:RELEASE_TAG --checksums (Join-Path $releaseDirectory "checksums.txt") --out $manifestDirectory
           if ($LASTEXITCODE -ne 0) {
             throw "Could not render the WinGet manifests for $env:RELEASE_TAG."
           }
