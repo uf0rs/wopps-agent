@@ -35,7 +35,9 @@ export async function createAppFixture(
   const calls = createFetch(input.fetch, events)
   // Updates apply to a copy, as a config file would, so preference writes persist for the rest of the test.
   let config: Config.Info = structuredClone(input.config ?? { animations: false })
-  const server = Bun.serve({ port: 0, fetch: (request) => calls.fetch(request) })
+  // Tests hold silent for seconds while models or timers run; the default10 s idle timeout
+  // would sever the event stream and fail the run with an unhandled ECONNRESET.
+  const server = Bun.serve({ port: 0, fetch: (request) => calls.fetch(request), idleTimeout: 255 })
   const task = Effect.runPromise(
     run({
       app: { name: "test", version: "test", channel: "test" },
@@ -48,6 +50,13 @@ export async function createAppFixture(
           config = next
           return next
         },
+      },
+      // The update dialog must open in tests without touching the network.
+      updater: {
+        remote: false,
+        subscribe: () => () => {},
+        check: async () => ({ type: "available" as const, version: "9.9.9" }),
+        apply: async () => {},
       },
       packages: { prepare: async () => ({ directory: "" }) },
       terminalHandoff: async () => ({ renderer: setup.renderer, mode: "dark", complete: ready.resolve }),
