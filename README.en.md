@@ -6,7 +6,7 @@
 
 **WOPPS** is the terminal and desktop agent from UF0RS STUDIO. It opens a selected project and provides an interactive TUI for chatting with a model, reviewing its actions, inspecting file changes, and reading command output. Dark forest theme, an ASCII bunny, a slash-command palette, and keyboard and mouse controls.
 
-Current version: **0.3.37**.
+Current version: **0.3.38**.
 
 Built-in montage: **`/montage`** turns a single sentence into a finished MP4 — scenes, neural voice, music, SFX, subtitles, and render. Details in [docs/MONTAGE.md](docs/MONTAGE.md).
 
@@ -99,7 +99,7 @@ In the TUI: /montage      Video mode: brief → scenes → voice → MP4
 
 Type `/` in the TUI to open the slash-command palette. `/auto_mod` toggles permission prompts for the current run; `/auto_mod on` and `/auto_mod off` set the mode explicitly. `/auto_mode` remains an alias. Automatic approval skips permission prompts for model actions, so enable it only when you trust the requests and selected model.
 
-`/voice` opens a menu with two toggles: **text input** types recognized speech into the prompt (your Enter sends it), and **voice commands** send each phrase immediately as if you had typed it — a spoken slash-command name (for example "reload") runs as `/reload`, anything else is sent as a regular message. Natural phrases work as commands too: "open sessions", "new chat", "help", "show models" — no need to pronounce the command name exactly. The same menu picks the **recognition language** (auto-detection or explicit) and the **microphone** (system list, switching applies immediately). It also offers a microphone test and a full stop; the modes and settings persist between launches. Recognition runs on the offline **Whisper** model (faster-whisper, CPU): one multilingual model covers Russian, English, French and a hundred more languages — no Windows language packs required. The model downloads once into the WOPPS cache (progress is shown in the menu) and runs only while voice input is on; commands benefit from a spoken-intent dictionary and fast silence-based phrase cut-off.
+`/voice` opens a menu with two toggles: **text input** types recognized speech into the prompt (your Enter sends it), and **voice commands** send each phrase immediately as if you had typed it — a spoken slash-command name (for example "reload") runs as `/reload`, anything else is sent as a regular message. Natural phrases work as commands too: "open sessions", "new chat", "help", "show models" — no need to pronounce the command name exactly. The same menu picks the **recognition language** (auto-detection or explicit) and the **microphone** (system list, switching applies immediately). It also offers a microphone test and a full stop; the modes and settings persist between launches. The prompt footer carries a **record button**: press to dictate your task, press again — the phrase is cut whole and lands in the prompt (same action from the palette: `Ctrl+P` → "Record voice", `/rec`). Recognition runs on the offline **Whisper** model (faster-whisper, CPU): one multilingual model covers Russian, English, French and a hundred more languages — no Windows language packs required. The model downloads once into the WOPPS cache (progress is shown in the menu) and runs only while voice input is on; commands benefit from a spoken-intent dictionary and fast silence-based phrase cut-off.
 
 ## Video: `/montage`
 
