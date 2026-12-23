@@ -57,7 +57,7 @@ jobs:
             platform: macos
             architecture: x64
             binary: uf0rs
-          - runner: macos-latest
+          - runner: macos-15
             target: node22-macos-arm64
             platform: macos
             architecture: arm64
