@@ -29,6 +29,8 @@ export interface VoiceEngineHandlers {
 export interface VoiceEngineHandle {
   start(): void
   stop(): void
+  /** Cuts the phrase being said right now and decodes it; used by the record button. */
+  flush(): void
 }
 
 export interface VoiceEngineOptions {
@@ -318,12 +320,16 @@ def run_microphone(model, size, language):
     emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
 
     stop = threading.Event()
+    flush_requested = threading.Event()
 
     def watch_stdin():
         try:
             for line in sys.stdin:
-                if line.strip() == "stop":
+                command = line.strip()
+                if command == "stop":
                     break
+                if command == "flush":
+                    flush_requested.set()
         except Exception:
             pass
         stop.set()
@@ -358,7 +364,32 @@ def run_microphone(model, size, language):
         while not blocks.empty():
             blocks.get()
 
+    def finish(trimmed_len):
+        nonlocal in_speech, loud, quiet, recent, recent_len, clip, clip_len
+        produced = []
+        used = 0
+        for part in clip:
+            if used >= trimmed_len:
+                break
+            produced.append(part)
+            used += len(part)
+        in_speech = False
+        loud = 0
+        quiet = 0
+        recent = []
+        recent_len = 0
+        clip = []
+        clip_len = 0
+        decode(np.concatenate(produced) if produced else None)
+
     while not stop.is_set():
+        # The record button flushes the phrase on demand: cut whatever is being said right now
+        # and decode it before anything else, so a pressed stop never loses the tail.
+        if flush_requested.is_set():
+            flush_requested.clear()
+            if in_speech and clip_len > 0:
+                finish(clip_len)
+            continue
         try:
             raw = blocks.get(timeout=0.1)
         except queue.Empty:
@@ -395,32 +426,9 @@ def run_microphone(model, size, language):
             if quiet * FRAME_MS >= END_SILENCE_MS:
                 # Drop only the trailing silence; cutting deeper would chew the last word
                 # (the bug that turned "browser" into "brauzi").
-                trimmed_len = max(0, clip_len - quiet * frame)
-                produced = []
-                used = 0
-                for part in clip:
-                    if used >= trimmed_len:
-                        break
-                    produced.append(part)
-                    used += len(part)
-                in_speech = False
-                loud = 0
-                quiet = 0
-                recent = []
-                recent_len = 0
-                clip = []
-                clip_len = 0
-                decode(np.concatenate(produced) if produced else None)
+                finish(max(0, clip_len - quiet * frame))
             elif clip_len >= int(SAMPLE_RATE * MAX_UTTERANCE_S):
-                produced = clip
-                in_speech = False
-                loud = 0
-                quiet = 0
-                recent = []
-                recent_len = 0
-                clip = []
-                clip_len = 0
-                decode(np.concatenate(produced))
+                finish(clip_len)
     try:
         stream.stop()
         stream.close()
@@ -853,6 +861,14 @@ export class VoiceEngine implements VoiceEngineHandle {
       }
     }, 3000)
     child.once("exit", () => clearTimeout(timer))
+  }
+
+  flush(): void {
+    try {
+      this.child?.stdin?.write("flush\n")
+    } catch {
+      // No engine running; the phrase simply never started.
+    }
   }
 
   private read(chunk: string): void {

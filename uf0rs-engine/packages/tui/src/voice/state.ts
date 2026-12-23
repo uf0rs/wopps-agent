@@ -33,6 +33,7 @@ const [voiceModelPref, setVoiceModelPref] = createSignal("")
 const [voiceStatus, setVoiceStatus] = createSignal<{ readonly code: string; readonly percent?: number } | undefined>(
   undefined,
 )
+const [voicePtt, setVoicePtt] = createSignal<"off" | "recording" | "finalizing">("off")
 
 type VoiceSink = (event: EngineEvent) => void
 
@@ -46,6 +47,7 @@ let factory: VoiceEngineFactory = defaultVoiceEngineFactory
 let engine: VoiceEngineHandle | undefined
 let readyTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
+let pttTimer: ReturnType<typeof setTimeout> | undefined
 let restarts = 0
 let testResolve: ((phrase: string | undefined) => void) | undefined
 let testTimer: ReturnType<typeof setTimeout> | undefined
@@ -158,6 +160,34 @@ export function applyVoiceModel(model: string): void {
 }
 
 /**
+ * Push-to-talk: the first press starts listening, the second cuts the phrase being said and
+ * decodes it, so a dictated task arrives whole instead of being clipped by endpointing.
+ */
+export function toggleVoicePtt(): void {
+  if (voicePtt() === "recording") {
+    setVoicePtt("finalizing")
+    engine?.flush()
+    if (pttTimer) clearTimeout(pttTimer)
+    // No result (silence, rejection, engine trouble) must not leave the button stuck.
+    pttTimer = setTimeout(() => finishPtt(), 8000)
+    return
+  }
+  if (voicePtt() === "finalizing") return
+  setVoicePtt("recording")
+  if (voicePhase() === "off" || voicePhase() === "error") startVoice()
+}
+
+function finishPtt(): void {
+  if (voicePtt() === "off") return
+  if (pttTimer) {
+    clearTimeout(pttTimer)
+    pttTimer = undefined
+  }
+  setVoicePtt("off")
+  if (!voiceModes().text && !voiceModes().commands) stopVoice()
+}
+
+/**
  * Arms a one-shot microphone test: the next recognized phrase resolves the promise, a rejection
  * or the timeout resolves it with undefined, and the result never reaches the prompt. When no
  * mode is active the engine started for the test is stopped again afterwards.
@@ -227,7 +257,10 @@ function handleEvent(event: EngineEvent): void {
         finishTest(event.text)
         return
       }
+      // Sink first: with modes off the phrase still lands as PTT dictation, then the
+      // recording session closes.
       sink?.(event)
+      if (voicePtt() === "finalizing") finishPtt()
       return
     case "rejected":
       if (testResolve) {
@@ -235,6 +268,7 @@ function handleEvent(event: EngineEvent): void {
         return
       }
       sink?.(event)
+      if (voicePtt() === "finalizing") finishPtt()
       return
   }
 }
@@ -278,6 +312,11 @@ function clearTimers(): void {
 /** Restores every signal to its default; test-only. */
 export function resetVoiceState(): void {
   stopVoice()
+  if (pttTimer) {
+    clearTimeout(pttTimer)
+    pttTimer = undefined
+  }
+  setVoicePtt("off")
   sink = undefined
   persist = undefined
   factory = defaultVoiceEngineFactory
@@ -303,4 +342,5 @@ export {
   voiceDevicePref,
   voiceModelPref,
   voiceStatus,
+  voicePtt,
 }

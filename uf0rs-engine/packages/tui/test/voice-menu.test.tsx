@@ -1,7 +1,7 @@
 import { TextareaRenderable } from "@opentui/core"
 import { expect, test } from "bun:test"
 import type { EngineEvent, VoiceEngineFactory, VoiceEngineHandlers } from "../src/voice/engine"
-import { resetVoiceState, setVoiceEngineFactory, voiceModes, voicePhase } from "../src/voice/state"
+import { resetVoiceState, setVoiceEngineFactory, voiceModes, voicePhase, voicePtt } from "../src/voice/state"
 import { createAppFixture } from "./fixture/app"
 import { tmpdir } from "./fixture/fixture"
 import { directory, json } from "./fixture/tui-client"
@@ -10,6 +10,7 @@ function fakeEngine() {
   let handlers: VoiceEngineHandlers | undefined
   let starts = 0
   let stops = 0
+  let flushes = 0
   const factory: VoiceEngineFactory = (next) => {
     handlers = next
     return {
@@ -22,6 +23,9 @@ function fakeEngine() {
       stop: () => {
         stops += 1
       },
+      flush: () => {
+        flushes += 1
+      },
     }
   }
   return {
@@ -29,6 +33,7 @@ function fakeEngine() {
     emit: (event: EngineEvent) => handlers?.onEvent(event),
     starts: () => starts,
     stops: () => stops,
+    flushes: () => flushes,
   }
 }
 
@@ -52,7 +57,7 @@ test("/voice toggles dictation and commands and routes phrases like typed input"
   }
   await using setup = await createAppFixture({
     state: state.path,
-    config: { animations: false },
+    config: { animations: false, keybinds: { "voice.record": "f7" } },
     args: { sessionID: session.id },
     fetch: async (url, request) => {
       if (url.pathname === "/api/location") return json(location)
@@ -168,6 +173,20 @@ test("/voice toggles dictation and commands and routes phrases like typed input"
     }
     expect(autoSent).toBe(true)
     expect(promptPosts).toBeGreaterThan(0)
+
+    // Push-to-talk: F7 starts a recording session, the second press cuts the phrase
+    // exactly as spoken and closes the session.
+    setup.mockInput.pressKey("F7")
+    await setup.waitFor(() => voicePtt() === "recording")
+    engine.emit({ type: "result", text: "ptt dictated task", confidence: 0.9 })
+    await setup.waitForFrame((frame) => frame.includes("ptt dictated task"))
+    setup.mockInput.pressKey("F7")
+    await setup.waitFor(() => voicePtt() === "finalizing")
+    expect(engine.flushes()).toBeGreaterThan(0)
+    engine.emit({ type: "result", text: "ptt second part", confidence: 0.9 })
+    await setup.waitFor(() => voicePtt() === "off")
+    // Always-on modes keep the engine alive after the recording.
+    expect(voicePhase()).toBe("listening")
   } finally {
     resetVoiceState()
   }

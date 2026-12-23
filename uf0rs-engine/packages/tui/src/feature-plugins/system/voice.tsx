@@ -28,6 +28,7 @@ import {
   setVoiceMode,
   startVoice,
   stopVoice,
+  toggleVoicePtt,
   voiceDevicePref,
   voiceError,
   voiceLangPref,
@@ -36,6 +37,7 @@ import {
   voiceModelPref,
   voiceModes,
   voicePhase,
+  voicePtt,
   voiceStatus,
   type VoicePersisted,
 } from "../../voice/state"
@@ -63,6 +65,7 @@ function languageLabel(code: string): string {
 function VoiceStatus() {
   const theme = useTheme()
   const phase = voicePhase
+  const ptt = voicePtt
   const label = t("voice")
   const badge = createMemo(() => {
     const modes = voiceModes()
@@ -71,21 +74,22 @@ function VoiceStatus() {
     if (modes.commands) return "c"
     return ""
   })
+  const idle = () => {
+    if (phase() === "starting") return <Spinner color={theme.hue.interactive[200]}>{label}</Spinner>
+    if (phase() === "error") return <text fg={theme.text.feedback.error.base}>{`${label}!`}</text>
+    if (phase() === "off") return <text fg={theme.text.muted}>{label}</text>
+    return <text fg={theme.text.feedback.success.base}>{`${label}${badge() ? `·${badge()}` : ""}`}</text>
+  }
+  // The footer chip doubles as the push-to-talk button: click to record a task by voice,
+  // click again to cut the phrase and recognize it exactly as spoken.
   return (
-    <Show when={phase() !== "off"}>
-      <box flexShrink={0}>
-        <Show
-          when={phase() === "starting"}
-          fallback={
-            <text fg={phase() === "error" ? theme.text.feedback.error.base : theme.text.feedback.success.base}>
-              {phase() === "error" ? `${label}!` : `${label}${badge() ? `·${badge()}` : ""}`}
-            </text>
-          }
-        >
-          <Spinner color={theme.hue.interactive[200]}>{label}</Spinner>
-        </Show>
-      </box>
-    </Show>
+    <box flexShrink={0} onMouseUp={() => toggleVoicePtt()}>
+      <Show when={ptt() !== "off"} fallback={idle()}>
+        <text fg={ptt() === "finalizing" ? theme.text.feedback.info.base : theme.text.feedback.error.base}>
+          {ptt() === "finalizing" ? `${label}…` : `● ${t("recording")}`}
+        </text>
+      </Show>
+    </box>
   )
 }
 
@@ -460,6 +464,8 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     if (action.type === "insert") insert(action.text)
     else if (action.type === "send") send(action.text)
     else if (action.type === "command") runCommand(action.name, action.input)
+    // Push-to-talk dictation works even with both modes off: the task still lands in the prompt.
+    else if (voicePtt() !== "off") insert(event.text)
   }
   setVoiceSink(sink)
   onCleanup(() => {
@@ -483,6 +489,29 @@ function VoiceCommands(props: { context: Plugin.Context }) {
             return
           }
           props.context.ui.dialog.show(() => <VoiceMenu context={props.context} />)
+        },
+      },
+      {
+        id: "voice.record",
+        title: t("Record voice"),
+        description: t("Press once to record, again to finish"),
+        group: t("System"),
+        palette: true,
+        slash: { name: "rec" },
+        run: () => {
+          if (!isVoiceSupported()) {
+            toast.show({ variant: "warning", message: t("Voice input works on Windows only") })
+            return
+          }
+          toggleVoicePtt()
+          toast.show({
+            variant: "info",
+            duration: 6000,
+            message:
+              voicePtt() === "recording"
+                ? t("Recording — speak your task, press again to finish")
+                : t("Recording finished"),
+          })
         },
       },
     ],
