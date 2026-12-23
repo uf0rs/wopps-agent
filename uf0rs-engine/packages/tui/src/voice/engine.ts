@@ -29,7 +29,9 @@ export interface VoiceEngineHandlers {
 export interface VoiceEngineHandle {
   start(): void
   stop(): void
-  /** Cuts the phrase being said right now and decodes it; used by the record button. */
+  /** Opens the microphone; the recording session begins. */
+  resume(): void
+  /** Cuts the phrase being said right now, decodes it and closes the microphone. */
   flush(): void
 }
 
@@ -120,10 +122,12 @@ export function parseJsonLine(line: string): unknown {
 }
 
 /**
- * The voice engine runs as a child of the TUI: a Python script that records the default
- * microphone, cuts phrases on silence and transcribes them with faster-whisper. One JSON event
- * per line travels over stdout; "stop" on stdin shuts it down, and a closed stdin (TUI gone) ends
- * the loop, so a crashed TUI leaves no orphan behind.
+ * The voice engine runs as a child of the TUI: a Python script that captures the default
+ * microphone on demand, cuts phrases on silence and transcribes them with faster-whisper.
+ * One JSON event per line travels over stdout; "resume" on stdin opens the microphone,
+ * "flush" cuts the current phrase and closes it again, and "stop" (or a closed stdin, TUI
+ * gone) shuts the process down, so a crashed TUI leaves no orphan behind. The microphone
+ * is closed from the moment the process starts until an explicit "resume".
  *
  * The script is deliberately ASCII-only: it is written to disk as UTF-8 without a BOM and all
  * user-visible strings live in the TUI where translations already exist.
@@ -136,7 +140,10 @@ Emits one JSON event per line on stdout:
   {"type":"result","text":...,"confidence":N}
   {"type":"rejected","text":""}
   {"type":"error","message":...}
-stdin accepts a "stop" line to shut down cleanly.
+stdin accepts "resume" (open the microphone and start capturing), "flush"
+(cut the phrase being said, decode it and close the microphone) and "stop".
+The microphone stays closed until "resume": between recordings nothing is
+captured, decoded or sent.
 """
 import json
 import math
@@ -270,33 +277,27 @@ def transcribe(model, audio, language, sticky=None):
     return text, confidence, info
 
 
-def wait_for_stop():
-    stop = threading.Event()
-
-    def watch_stdin():
-        try:
-            for line in sys.stdin:
-                if line.strip() == "stop":
-                    break
-        except Exception:
-            pass
-        stop.set()
-
-    threading.Thread(target=watch_stdin, daemon=True).start()
-    while not stop.is_set():
-        time.sleep(0.1)
-
-
 def run_wav(model, size, language, path_name):
+    # Test harness: the wav plays the role of the microphone. The host opens it with
+    # "resume" exactly like a real recording session, so the e2e exercises the real flow.
     emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
-    audio = read_wav(path_name)
-    text, confidence, _info = transcribe(model, audio, language)
-    if text:
-        emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
-    else:
-        emit({"type": "rejected", "text": ""})
-    # A wav run is a test harness: stay alive until stopped so the host sees a normal lifecycle.
-    wait_for_stop()
+    started = False
+    try:
+        for line in sys.stdin:
+            command = line.strip()
+            if command == "stop":
+                break
+            if command == "resume" and not started:
+                started = True
+                audio = read_wav(path_name)
+                text, confidence, _info = transcribe(model, audio, language)
+                if text:
+                    emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
+                else:
+                    emit({"type": "rejected", "text": ""})
+            # "flush" ends the recording; a wav run buffers no audio to cut.
+    except Exception:
+        pass
 
 
 def run_microphone(model, size, language):
@@ -305,22 +306,43 @@ def run_microphone(model, size, language):
 
     rate = int(sd.query_devices(kind="input").get("default_samplerate") or 48000)
     blocks = queue.Queue()
+    stream = None
+    stop = threading.Event()
+    flush_requested = threading.Event()
+    resume_requested = threading.Event()
 
     def callback(indata, frames, time_info, status):
         blocks.put(bytes(indata))
 
-    stream = sd.InputStream(
-        samplerate=rate,
-        channels=1,
-        dtype="float32",
-        blocksize=max(1, int(rate * 0.1)),
-        callback=callback,
-    )
-    stream.start()
-    emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
+    # The microphone opens only on "resume" (the record button pressed) and closes on
+    # "flush" (the button pressed again): between recordings the OS sees no capture at
+    # all, so nothing can be recorded, recognized or transmitted without a press.
+    def open_mic():
+        nonlocal stream
+        if stream is not None:
+            return
+        emit({"type": "status", "code": "microphone"})
+        stream = sd.InputStream(
+            samplerate=rate,
+            channels=1,
+            dtype="float32",
+            blocksize=max(1, int(rate * 0.1)),
+            callback=callback,
+        )
+        stream.start()
 
-    stop = threading.Event()
-    flush_requested = threading.Event()
+    def close_mic():
+        nonlocal stream
+        if stream is None:
+            return
+        try:
+            stream.stop()
+            stream.close()
+        except Exception:
+            pass
+        stream = None
+        while not blocks.empty():
+            blocks.get()
 
     def watch_stdin():
         try:
@@ -330,6 +352,8 @@ def run_microphone(model, size, language):
                     break
                 if command == "flush":
                     flush_requested.set()
+                if command == "resume":
+                    resume_requested.set()
         except Exception:
             pass
         stop.set()
@@ -346,6 +370,16 @@ def run_microphone(model, size, language):
     quiet = 0
     noise = 0.002
     sticky = None
+
+    def reset_phrases():
+        nonlocal in_speech, loud, quiet, recent, recent_len, clip, clip_len
+        in_speech = False
+        loud = 0
+        quiet = 0
+        recent = []
+        recent_len = 0
+        clip = []
+        clip_len = 0
 
     def decode(piece_audio):
         nonlocal sticky
@@ -382,13 +416,37 @@ def run_microphone(model, size, language):
         clip_len = 0
         decode(np.concatenate(produced) if produced else None)
 
+    # Ready with the microphone still closed: the host opens it with "resume".
+    emit({"type": "ready", "language": language or "auto", "display": size, "items": []})
+
     while not stop.is_set():
-        # The record button flushes the phrase on demand: cut whatever is being said right now
-        # and decode it before anything else, so a pressed stop never loses the tail.
+        # The record button stops the session: cut whatever is being said right now,
+        # decode the tail, and close the microphone in the same step.
         if flush_requested.is_set():
             flush_requested.clear()
+            close_mic()
             if in_speech and clip_len > 0:
-                finish(clip_len)
+                # Drop only the trailing silence; cutting deeper would chew the last word
+                # (the bug that turned "browser" into "brauzi").
+                finish(max(0, clip_len - quiet * frame))
+            elif recent_len > 0:
+                # A quick stop right after speaking: the phrase never reached the gate,
+                # but the buffered lead-in still holds it.
+                tail = np.concatenate(recent)
+                reset_phrases()
+                decode(tail)
+            else:
+                reset_phrases()
+            continue
+        if resume_requested.is_set():
+            resume_requested.clear()
+            if stream is None:
+                reset_phrases()
+                open_mic()
+            continue
+        if stream is None:
+            # Microphone closed: wait between recordings without touching any audio.
+            time.sleep(0.1)
             continue
         try:
             raw = blocks.get(timeout=0.1)
@@ -429,11 +487,7 @@ def run_microphone(model, size, language):
                 finish(max(0, clip_len - quiet * frame))
             elif clip_len >= int(SAMPLE_RATE * MAX_UTTERANCE_S):
                 finish(clip_len)
-    try:
-        stream.stop()
-        stream.close()
-    except Exception:
-        pass
+    close_mic()
 
 
 def main():
@@ -444,7 +498,6 @@ def main():
     if wav_path:
         run_wav(model, size, language, wav_path)
         return
-    emit({"type": "status", "code": "microphone"})
     run_microphone(model, size, language)
 
 
@@ -868,6 +921,14 @@ export class VoiceEngine implements VoiceEngineHandle {
       this.child?.stdin?.write("flush\n")
     } catch {
       // No engine running; the phrase simply never started.
+    }
+  }
+
+  resume(): void {
+    try {
+      this.child?.stdin?.write("resume\n")
+    } catch {
+      // No engine running; the next start spawns a fresh one.
     }
   }
 

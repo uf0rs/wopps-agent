@@ -11,10 +11,11 @@ import { directory, json } from "./fixture/tui-client"
 
 const pythonAvailable = spawnSync("python", ["--version"], { windowsHide: true }).status === 0
 
-// Proves the full chain the user actually exercises: /voice toggle -> real Python process ->
-// Whisper model -> phrase in the prompt. The utterance comes from offline Windows TTS, so the
-// test needs no network and no microphone.
-test("/voice dictation runs the real Python Whisper engine into the prompt", async () => {
+// Proves the full chain the user actually exercises: record button -> real Python process ->
+// Whisper model -> phrase in the prompt, with the microphone closed again afterwards and no
+// message ever sent. The utterance comes from offline Windows TTS, so the test needs no
+// network and no microphone.
+test("/rec records through the real Python Whisper engine and inserts without sending", async () => {
   if (!pythonAvailable) return
 
   const scratch = path.join(os.tmpdir(), "uf0rs-voice")
@@ -43,6 +44,7 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
   // Pin the small model: it is always cached and the e2e must not pull the large default.
   process.env.UF0RS_VOICE_MODEL = "small"
   resetVoiceState()
+  let promptPosts = 0
   await using state = await tmpdir()
   const location = { directory, project: { id: "project", directory, canonical: directory } }
   const session = {
@@ -58,7 +60,7 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
   }
   await using setup = await createAppFixture({
     state: state.path,
-    config: { animations: false },
+    config: { animations: false, keybinds: { "voice.record": "f7" } },
     args: { sessionID: session.id },
     fetch: async (url, request) => {
       if (url.pathname === "/api/location") return json(location)
@@ -72,6 +74,11 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
         })
       if (url.pathname === "/api/command") return json({ location, data: [] })
       if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+      if (url.pathname === `/api/session/${session.id}/prompt` && request.method === "POST") {
+        await request.json()
+        promptPosts += 1
+        return json({ data: { id: "prompt", sessionID: session.id, type: "user", time: { created: 10 }, payload: {}, delivery: "steer" } })
+      }
       if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
         return json({ data: [], cursor: {} })
       const type = url.pathname.match(/^\/api\/session\/[^/]+\/(agent|model|command)$/)?.[1]
@@ -84,14 +91,14 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
     await setup.waitForFrame((frame) => frame.includes("Build · first model Demo"))
     await setup.waitFor(() => setup.renderer.currentFocusedRenderable instanceof TextareaRenderable)
 
-    setup.mockInput.typeText("/voice")
-    await setup.waitForFrame((frame) => frame.includes("/voice"))
-    setup.mockInput.pressEnter()
-    await setup.waitForFrame((frame) => frame.includes("Voice text input"))
-    setup.mockInput.pressEnter()
+    // The microphone is off until the button is pressed.
+    expect(voicePhase()).toBe("off")
 
-    // The model loads for a few seconds before the phrase arrives; poll instead of burning
-    // frame passes, because nothing renders while the model is loading.
+    // Press once: the engine spawns and loads the model; "ready" opens the microphone and
+    // the wav (standing in for the utterance) is decoded into the prompt.
+    setup.mockInput.pressKey("F7")
+    await setup.waitFor(() => voicePhase() === "starting")
+
     const deadline = Date.now() + 90_000
     let transcribed = false
     let tick = 0
@@ -110,6 +117,15 @@ test("/voice dictation runs the real Python Whisper engine into the prompt", asy
     if (!transcribed) console.log("FINAL FRAME:\n" + setup.captureCharFrame())
     expect(transcribed).toBe(true)
     expect(voicePhase()).toBe("listening")
+
+    // The phrase sits in the prompt; nothing was sent on its own.
+    expect(promptPosts).toBe(0)
+
+    // Press again: the phrase is flushed and the microphone closes for good.
+    setup.mockInput.pressKey("F7")
+    await setup.waitFor(() => voicePhase() === "off")
+    expect(promptPosts).toBe(0)
+    expect(setup.captureCharFrame().toLowerCase()).toContain("hello")
   } finally {
     resetVoiceState()
     delete process.env.UF0RS_VOICE_WAV

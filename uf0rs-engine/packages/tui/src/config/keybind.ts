@@ -289,7 +289,7 @@ export const Definitions = {
   "terminal.title.toggle": keybind("none", "Toggle terminal title"),
   "plugins.list": keybind("none", "Open plugin manager dialog"),
   "voice.menu": keybind("none", "Open the voice input menu"),
-  "voice.record": keybind("none", "Record a voice task with push-to-talk"),
+  "voice.record": keybind("none", "Push-to-talk: press once to record, again to insert"),
 
   "which-key.toggle": keybind("ctrl+alt+k", "Toggle which-key panel"),
   "which-key.layout.toggle": keybind("ctrl+alt+shift+k", "Switch which-key layout"),

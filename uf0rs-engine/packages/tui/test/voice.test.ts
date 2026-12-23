@@ -8,7 +8,6 @@ import {
   whisperEngineScript,
   whisperEngineScriptPath,
 } from "../src/voice/engine"
-import { routeTranscript } from "../src/voice/routing"
 
 describe("voice engine protocol", () => {
   test("parses every recognizer event", () => {
@@ -60,7 +59,7 @@ describe("voice engine protocol", () => {
     expect(parseEngineLine('{"type":"error"}')).toEqual({ type: "error", message: "Speech engine failed" })
   })
 
-  test("ships an ASCII-only Whisper engine script wired for mic, wav tests and stop", () => {
+  test("ships an ASCII-only Whisper engine script whose microphone only opens on resume", () => {
     expect([...whisperEngineScript].every((character) => character.charCodeAt(0) < 128)).toBe(true)
     expect(whisperEngineScript).toContain("faster_whisper")
     expect(whisperEngineScript).toContain("WhisperModel")
@@ -69,9 +68,21 @@ describe("voice engine protocol", () => {
     expect(whisperEngineScript).toContain("UF0RS_VOICE_LANG")
     expect(whisperEngineScript).toContain("UF0RS_VOICE_WAV")
     expect(whisperEngineScript).toContain("UF0RS_VOICE_MODEL")
+    // The record button protocol: resume opens the microphone, flush cuts the phrase and
+    // closes it again, stop shuts the engine down. Nothing runs before a resume.
     expect(whisperEngineScript).toContain('"stop"')
     expect(whisperEngineScript).toContain('"flush"')
+    expect(whisperEngineScript).toContain('"resume"')
     expect(whisperEngineScript).toContain("flush_requested")
+    expect(whisperEngineScript).toContain("resume_requested")
+    expect(whisperEngineScript).toContain("def open_mic")
+    expect(whisperEngineScript).toContain("def close_mic")
+    // Ready is emitted with the stream still closed: the only open_mic() call site sits
+    // behind it, inside the resume branch of the main loop.
+    const ready = whisperEngineScript.lastIndexOf('emit({"type": "ready", "language": language or "auto"')
+    const openCall = whisperEngineScript.lastIndexOf("open_mic()")
+    expect(ready).toBeGreaterThan(-1)
+    expect(openCall).toBeGreaterThan(ready)
     expect(whisperEngineScript).toContain("BEAM_SIZE")
     expect(whisperEngineScript).toContain("RECENT_KEEP_MS")
     expect(whisperEngineScript).toContain("nonlocal sticky")
@@ -103,130 +114,5 @@ describe("voice engine protocol", () => {
     for (const language of commonSpeechLanguages) {
       expect(language).toMatch(/^[a-z]{2,3}-[A-Z]{2}$/)
     }
-  })
-})
-
-describe("voice routing", () => {
-  const commands = new Set(["models", "reload", "resume"])
-
-  test("ignores empty phrases and disabled modes", () => {
-    expect(routeTranscript("   ", { text: true, commands: true }, commands)).toEqual({ type: "ignore" })
-    expect(routeTranscript("привет", { text: false, commands: false }, commands)).toEqual({ type: "ignore" })
-  })
-
-  test("dictation inserts normalized text when only text mode is on", () => {
-    expect(routeTranscript("  много   пробелов  ", { text: true, commands: false }, commands)).toEqual({
-      type: "insert",
-      text: "много пробелов",
-    })
-    // A command name stays plain dictation while command mode is off.
-    expect(routeTranscript("models", { text: true, commands: false }, commands)).toEqual({
-      type: "insert",
-      text: "models",
-    })
-  })
-
-  test("command mode sends plain messages and resolves commands like typed input", () => {
-    expect(routeTranscript("привет как дела", { text: false, commands: true }, commands)).toEqual({
-      type: "send",
-      text: "привет как дела",
-    })
-    expect(routeTranscript("/reload now", { text: false, commands: true }, commands)).toEqual({
-      type: "command",
-      name: "reload",
-      input: "now",
-    })
-    expect(routeTranscript("Models", { text: false, commands: true }, commands)).toEqual({
-      type: "command",
-      name: "models",
-      input: "",
-    })
-    expect(routeTranscript("resume", { text: false, commands: true }, commands)).toEqual({
-      type: "command",
-      name: "resume",
-      input: "",
-    })
-    // An unknown slash is still forwarded, like Enter with the autocomplete closed.
-    expect(routeTranscript("/mystery", { text: false, commands: true }, commands)).toEqual({
-      type: "command",
-      name: "mystery",
-      input: "",
-    })
-  })
-
-  test("with both modes on commands run and everything else stays dictation", () => {
-    expect(routeTranscript("reload", { text: true, commands: true }, commands)).toEqual({
-      type: "command",
-      name: "reload",
-      input: "",
-    })
-    expect(routeTranscript("/models", { text: true, commands: true }, commands)).toEqual({
-      type: "command",
-      name: "models",
-      input: "",
-    })
-    expect(routeTranscript("обычная фраза", { text: true, commands: true }, commands)).toEqual({
-      type: "insert",
-      text: "обычная фраза",
-    })
-  })
-
-  test("natural phrases resolve to commands through verbs and spoken aliases", () => {
-    const known = new Set(["sessions", "new", "help", "models"])
-    expect(routeTranscript("открой сессии", { text: false, commands: true }, known)).toEqual({
-      type: "command",
-      name: "sessions",
-      input: "",
-    })
-    expect(routeTranscript("покажи список сессий", { text: false, commands: true }, known)).toEqual({
-      type: "command",
-      name: "sessions",
-      input: "",
-    })
-    expect(routeTranscript("открой мне новый чат", { text: false, commands: true }, known)).toEqual({
-      type: "command",
-      name: "new",
-      input: "",
-    })
-    expect(routeTranscript("open help", { text: false, commands: true }, known)).toEqual({
-      type: "command",
-      name: "help",
-      input: "",
-    })
-    expect(routeTranscript("нужно показать модели", { text: true, commands: true }, known)).toEqual({
-      type: "command",
-      name: "models",
-      input: "",
-    })
-    // Unknown words after the verb stay an ordinary message or dictation.
-    expect(routeTranscript("сделай это", { text: false, commands: true }, known)).toEqual({
-      type: "send",
-      text: "сделай это",
-    })
-    expect(routeTranscript("сделай это", { text: true, commands: true }, known)).toEqual({
-      type: "insert",
-      text: "сделай это",
-    })
-    // Aliases never fire for commands that do not exist in this keymap.
-    expect(routeTranscript("открой сессии", { text: false, commands: true }, new Set(["help"]))).toEqual({
-      type: "send",
-      text: "открой сессии",
-    })
-    // Whisper clips short phrases ("открой сесси"); a prefix still resolves.
-    expect(routeTranscript("открой сесси", { text: false, commands: true }, known)).toEqual({
-      type: "command",
-      name: "sessions",
-      input: "",
-    })
-    expect(routeTranscript("моде", { text: false, commands: true }, known)).toEqual({
-      type: "command",
-      name: "models",
-      input: "",
-    })
-    // Short leftovers stay messages instead of guessing.
-    expect(routeTranscript("се", { text: false, commands: true }, known)).toEqual({
-      type: "send",
-      text: "се",
-    })
   })
 })

@@ -59,7 +59,8 @@ export const commands: { ru: Record<string, string>; fr: Record<string, string> 
     "Disable paste summary": "Отключить сводку вставки",
     "Enable paste summary": "Включить сводку вставки",
     "Voice input": "Голосовой ввод",
-    "Dictate text and run commands with your voice": "Диктуйте текст и выполняйте команды голосом",
+    "Push-to-talk dictation: press the microphone button, speak, press again":
+      "Диктовка по нажатию: нажмите кнопку микрофона, говорите, нажмите ещё раз",
     System: "Система",
     Session: "Сессия",
     Agent: "Агент",
@@ -167,7 +168,8 @@ export const commands: { ru: Record<string, string>; fr: Record<string, string> 
     "Disable paste summary": "Désactiver le résumé de collage",
     "Enable paste summary": "Activer le résumé de collage",
     "Voice input": "Saisie vocale",
-    "Dictate text and run commands with your voice": "Dictez du texte et lancez des commandes avec votre voix",
+    "Push-to-talk dictation: press the microphone button, speak, press again":
+      "Dictée au appui : appuyez sur le bouton du micro, parlez, appuyez encore",
     System: "Système",
     Session: "Session",
     Agent: "Agent",

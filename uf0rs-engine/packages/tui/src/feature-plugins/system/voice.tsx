@@ -1,10 +1,10 @@
 import { Plugin } from "@uf0rs/plugin/tui"
-import { Show, createEffect, createMemo, onCleanup, onMount } from "solid-js"
+import { TextAttributes } from "@opentui/core"
+import { createEffect, createMemo, createSignal, onCleanup } from "solid-js"
 import { Spinner } from "../../component/spinner"
 import { usePromptRef } from "../../context/prompt"
 import { useTheme } from "../../context/theme"
 import { t } from "../../i18n"
-import { useDialog } from "../../ui/dialog"
 import { DialogSelect, type DialogSelectOption, type DialogSelectRef } from "../../ui/dialog-select"
 import {
   commonSpeechLanguages,
@@ -14,30 +14,24 @@ import {
   type AudioDevice,
   type EngineEvent,
 } from "../../voice/engine"
-import { routeTranscript } from "../../voice/routing"
 import {
   armVoiceTest,
   applyVoiceDevice,
   applyVoiceLang,
   applyVoiceModel,
-  applyVoiceModes,
   bindVoicePersistence,
   clearVoiceSink,
   initVoiceState,
   setVoiceSink,
-  setVoiceMode,
-  startVoice,
   stopVoice,
-  toggleVoicePtt,
+  toggleVoiceRecording,
   voiceDevicePref,
   voiceError,
   voiceLangPref,
   voiceLanguage,
   voiceLastPhrase,
   voiceModelPref,
-  voiceModes,
   voicePhase,
-  voicePtt,
   voiceStatus,
   type VoicePersisted,
 } from "../../voice/state"
@@ -62,35 +56,69 @@ function languageLabel(code: string): string {
   return LANGUAGE_LABELS[code] ?? code
 }
 
+/**
+ * The record button in the prompt footer. It looks and behaves like a physical button:
+ * raised at rest, brighter on hover, sunken while pressed, and red with a bold dot while
+ * the microphone is open. Press once to record, press again to insert the phrase.
+ */
 function VoiceStatus() {
   const theme = useTheme()
+  const [hovered, setHovered] = createSignal(false)
+  const [pressed, setPressed] = createSignal(false)
   const phase = voicePhase
-  const ptt = voicePtt
   const label = t("voice")
-  const badge = createMemo(() => {
-    const modes = voiceModes()
-    if (modes.text && modes.commands) return "tc"
-    if (modes.text) return "t"
-    if (modes.commands) return "c"
-    return ""
-  })
-  const idle = () => {
-    if (phase() === "starting") return <Spinner color={theme.hue.interactive[200]}>{label}</Spinner>
-    if (phase() === "error") return <text fg={theme.text.feedback.error.base}>{`${label}!`}</text>
-    if (phase() === "off") return <text fg={theme.text.muted}>{label}</text>
-    return <text fg={theme.text.feedback.success.base}>{`${label}${badge() ? `·${badge()}` : ""}`}</text>
+
+  const recording = () => phase() === "listening"
+  const loading = () => phase() === "starting"
+  const failed = () => phase() === "error"
+
+  const borderColor = () => {
+    if (recording() || failed()) return theme.text.feedback.error.base
+    if (loading()) return theme.hue.interactive[200]
+    if (hovered() || pressed()) return theme.hue.accent[200]
+    return theme.border.base
   }
-  // The footer chip doubles as the push-to-talk button: click to record a task by voice,
-  // click again to cut the phrase and recognize it exactly as spoken.
-  return (
-    <box flexShrink={0} onMouseUp={() => toggleVoicePtt()}>
-      <Show when={ptt() !== "off"} fallback={idle()}>
-        <text fg={ptt() === "finalizing" ? theme.text.feedback.info.base : theme.text.feedback.error.base}>
-          {ptt() === "finalizing" ? `${label}…` : `● ${t("recording")}`}
+  const backgroundColor = () => {
+    if (pressed()) return theme.background.action.primary.focused
+    if (recording() || hovered()) return theme.background.raised.high
+    return theme.background.raised.base
+  }
+  const textColor = () => {
+    if (recording() || failed()) return theme.text.feedback.error.base
+    if (hovered() || pressed()) return theme.text.base
+    return theme.text.muted
+  }
+  const content = () => {
+    if (loading()) return <Spinner color={theme.hue.interactive[200]}>{label}</Spinner>
+    if (recording())
+      return (
+        <text fg={textColor()} attributes={TextAttributes.BOLD}>
+          {`● ${t("recording")}`}
         </text>
-      </Show>
+      )
+    if (failed()) return <text fg={textColor()}>{`${label}!`}</text>
+    return <text fg={textColor()}>{label}</text>
+  }
+
+  return isVoiceSupported() ? (
+    <box
+      flexShrink={0}
+      border={["left", "right"]}
+      borderColor={borderColor()}
+      backgroundColor={backgroundColor()}
+      paddingLeft={1}
+      paddingRight={1}
+      onMouseOver={() => setHovered(true)}
+      onMouseOut={() => setHovered(false)}
+      onMouseDown={() => setPressed(true)}
+      onMouseUp={() => {
+        setPressed(false)
+        toggleVoiceRecording()
+      }}
+    >
+      {content()}
     </box>
-  )
+  ) : null
 }
 
 function VoiceMenu(props: { context: Plugin.Context }) {
@@ -116,34 +144,21 @@ function VoiceMenu(props: { context: Plugin.Context }) {
     if (phase === "listening") {
       const language = voiceLanguage()
       const phrase = voiceLastPhrase()
-      return [t("Listening"), language ? `(${language})` : "", phrase ? `${t("last phrase")}: «${phrase}»` : ""]
+      return [
+        t("Recording — speak your task, press again to finish"),
+        language ? `(${language})` : "",
+        phrase ? `${t("last phrase")}: «${phrase}»` : "",
+      ]
         .filter(Boolean)
         .join(" · ")
     }
-    return t("Voice input is off")
+    return t("Press the microphone button to record")
   })
 
   const options = createMemo((): DialogSelectOption<string>[] => {
-    const modes = voiceModes()
-    const state = (value: boolean) => (value ? t("on") : t("off"))
-    const color = (value: boolean) => (value ? theme.text.feedback.success.base : theme.text.muted)
     const lang = voiceLangPref() || voiceLanguage()
     const mic = voiceDevicePref()
     return [
-      {
-        title: t("Voice text input"),
-        value: "text",
-        description: t("Recognized speech is typed into the prompt"),
-        footer: state(modes.text),
-        footerColor: color(modes.text),
-      },
-      {
-        title: t("Voice commands"),
-        value: "commands",
-        description: t("Phrases are sent immediately; exact command names run as commands"),
-        footer: state(modes.commands),
-        footerColor: color(modes.commands),
-      },
       {
         title: t("Recognition language"),
         value: "lang",
@@ -173,7 +188,7 @@ function VoiceMenu(props: { context: Plugin.Context }) {
       {
         title: t("Stop voice input"),
         value: "stop",
-        description: t("Turn off both modes and stop the microphone"),
+        description: t("Stop the engine and free memory"),
       },
     ]
   })
@@ -298,10 +313,6 @@ function VoiceMenu(props: { context: Plugin.Context }) {
   }
 
   const activate = (value: string) => {
-    if (value === "text" || value === "commands") {
-      setVoiceMode(value, !voiceModes()[value])
-      return
-    }
     if (value === "lang") {
       openLanguageMenu()
       return
@@ -319,11 +330,13 @@ function VoiceMenu(props: { context: Plugin.Context }) {
       void armVoiceTest().then((phrase) => {
         if (phrase) toast.show({ variant: "success", message: `🎤 ${phrase}`, duration: 5000 })
         else toast.show({ variant: "warning", message: t("Did not catch that — try again"), duration: 5000 })
-        if (!voiceModes().text && !voiceModes().commands) stopVoice()
       })
       return
     }
-    if (value === "stop") applyVoiceModes({ text: false, commands: false })
+    if (value === "stop") {
+      stopVoice()
+      toast.show({ variant: "info", message: t("Voice input is off"), duration: 3000 })
+    }
   }
 
   const statusColor = () => (voicePhase() === "error" ? theme.text.feedback.error.base : theme.text.muted)
@@ -357,44 +370,14 @@ function VoiceMenu(props: { context: Plugin.Context }) {
   )
 }
 
-function VoiceCommands(props: { context: Plugin.Context }) {
+/**
+ * Bridges the recognizer into the chat: recognized speech is inserted into the prompt and
+ * stays there. Nothing is ever sent automatically — sending is always the user's Enter or
+ * send button — and no phrase is routed to commands.
+ */
+function VoiceRuntime(props: { context: Plugin.Context }) {
   const promptRef = usePromptRef()
-  const dialogs = useDialog()
   const toast = props.context.ui.toast
-
-  // Silence after dictation that equals this sends the message, like dictating + Enter.
-  const AUTO_SEND_DELAY = 3000
-  let pendingSend: { text: string; timer: ReturnType<typeof setTimeout> } | undefined
-
-  const commandNames = () => {
-    const names = new Set<string>()
-    for (const command of props.context.keymap.commands()) {
-      if (!command.slash) continue
-      names.add(command.slash.name.toLowerCase())
-      for (const alias of command.slash.aliases ?? []) names.add(alias.toLowerCase())
-    }
-    return names
-  }
-
-  // Arms the send-after-silence timer for the exact text dictation left in the prompt.
-  const scheduleAutoSend = (text: string) => {
-    if (pendingSend) clearTimeout(pendingSend.timer)
-    pendingSend = {
-      text,
-      timer: setTimeout(() => {
-        const armed = pendingSend
-        pendingSend = undefined
-        if (!armed) return
-        const ref = promptRef.current
-        // Only fire when the prompt still holds exactly what dictation left: a manual edit
-        // or an open dialog means the user wants to stay in control.
-        if (!ref || ref.current.text !== armed.text) return
-        if (dialogs.stack.length > 0) return
-        ref.submit()
-        toast.show({ variant: "info", title: "🎤", message: armed.text, duration: 4000 })
-      }, AUTO_SEND_DELAY),
-    }
-  }
 
   const insert = (text: string) => {
     const ref = promptRef.current
@@ -406,72 +389,14 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     const base = current.text
     const next = base ? (/\s$/.test(base) ? base + text : `${base} ${text}`) : text
     ref.set({ ...current, text: next })
-    scheduleAutoSend(next)
-  }
-
-  // Sends the phrase the way Enter would, extending whatever is already typed.
-  const send = (text: string) => {
-    const ref = promptRef.current
-    if (!ref) {
-      toast.show({ variant: "warning", message: t("Open a session first") })
-      return
-    }
-    const current = ref.current
-    ref.set({ ...current, text: current.text ? `${current.text} ${text}` : text })
-    ref.submit()
-    toast.show({ variant: "info", title: "🎤", message: text, duration: 4000 })
-  }
-
-  // Shows the spoken command in the prompt for a moment so every phrase is visible in the
-  // chat, then clears it — but never clobbers text the user already typed.
-  const echoLabel = (label: string) => {
-    const ref = promptRef.current
-    if (!ref || ref.current.text) return
-    ref.set({ ...ref.current, text: label })
-    setTimeout(() => {
-      const live = promptRef.current
-      if (live && live.current.text === label) live.set({ ...live.current, text: "" })
-    }, 400)
-  }
-
-  const runCommand = (name: string, input: string) => {
-    const label = `/${name}${input ? ` ${input}` : ""}`
-    const command = props.context.keymap.commands().find((candidate) => {
-      const slash = candidate.slash
-      if (!slash) return false
-      return slash.name === name || slash.aliases?.includes(name) === true
-    })
-    if (command?.id) {
-      echoLabel(label)
-      props.context.keymap.dispatch(command.id, input || undefined)
-      toast.show({ variant: "info", title: "🎤", message: label, duration: 4000 })
-      return
-    }
-    // Location-defined commands live outside the keymap: send them through the prompt like typed input.
-    const ref = promptRef.current
-    if (!ref) {
-      toast.show({ variant: "warning", message: t("Open a session first") })
-      return
-    }
-    ref.set({ ...ref.current, text: label })
-    ref.submit()
-    toast.show({ variant: "info", title: "🎤", message: label, duration: 4000 })
   }
 
   const sink = (event: EngineEvent) => {
     if (event.type !== "result") return
-    const action = routeTranscript(event.text, voiceModes(), commandNames())
-    if (action.type === "insert") insert(action.text)
-    else if (action.type === "send") send(action.text)
-    else if (action.type === "command") runCommand(action.name, action.input)
-    // Push-to-talk dictation works even with both modes off: the task still lands in the prompt.
-    else if (voicePtt() !== "off") insert(event.text)
+    insert(event.text)
   }
   setVoiceSink(sink)
-  onCleanup(() => {
-    clearVoiceSink(sink)
-    if (pendingSend) clearTimeout(pendingSend.timer)
-  })
+  onCleanup(() => clearVoiceSink(sink))
 
   props.context.keymap.layer(() => ({
     mode: "global",
@@ -479,7 +404,7 @@ function VoiceCommands(props: { context: Plugin.Context }) {
       {
         id: "voice.menu",
         title: t("Voice input"),
-        description: t("Dictate text and run commands with your voice"),
+        description: t("Push-to-talk dictation: press the microphone button, speak, press again"),
         group: t("System"),
         palette: true,
         slash: { name: "voice" },
@@ -503,14 +428,17 @@ function VoiceCommands(props: { context: Plugin.Context }) {
             toast.show({ variant: "warning", message: t("Voice input works on Windows only") })
             return
           }
-          toggleVoicePtt()
+          toggleVoiceRecording()
+          const phase = voicePhase()
           toast.show({
             variant: "info",
             duration: 6000,
             message:
-              voicePtt() === "recording"
+              phase === "listening"
                 ? t("Recording — speak your task, press again to finish")
-                : t("Recording finished"),
+                : phase === "starting"
+                  ? t("Starting the microphone…")
+                  : t("Recording finished"),
           })
         },
       },
@@ -529,14 +457,7 @@ function VoiceCommands(props: { context: Plugin.Context }) {
     })
   })
 
-  // A mismatch between interface and recognition language is a deliberate choice now that the
-  // model covers every language in the menu, so no warning is needed.
-
-  onMount(() => {
-    const modes = voiceModes()
-    if (modes.text || modes.commands) startVoice()
-  })
-
+  // Nothing starts here: the microphone is off until the record button is pressed.
   return null
 }
 
@@ -544,26 +465,23 @@ export default Plugin.define({
   id: "uf0rs.voice",
   setup(context) {
     const [persisted, save] = context.storage.store<VoicePersisted>("voice", {
-      initial: { text: false, commands: false, lang: "", device: "", model: "" },
+      initial: { lang: "", device: "", model: "" },
     })
     bindVoicePersistence((prefs) => {
       void save((draft) => {
-        draft.text = prefs.text
-        draft.commands = prefs.commands
         draft.lang = prefs.lang
         draft.device = prefs.device
         draft.model = prefs.model
       }).catch(() => undefined)
     })
-    // Loads persisted preferences without touching the microphone; VoiceCommands starts it on mount.
+    // Loads persisted preferences without touching the microphone; the engine starts on the
+    // first record press and nothing listens before that.
     initVoiceState({
-      text: persisted.text,
-      commands: persisted.commands,
       lang: persisted.lang,
       device: persisted.device,
       model: persisted.model ?? "",
     })
     context.ui.slot({ append: "prompt.footer.status", render: () => <VoiceStatus /> })
-    context.ui.slot({ append: "app", render: () => <VoiceCommands context={context} /> })
+    context.ui.slot({ append: "app", render: () => <VoiceRuntime context={context} /> })
   },
 })

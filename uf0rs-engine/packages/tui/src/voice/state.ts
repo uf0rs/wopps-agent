@@ -7,14 +7,11 @@ import {
   type VoiceEngineFactory,
   type VoiceEngineHandle,
 } from "./engine"
-import type { VoiceModes } from "./routing"
 
 export type VoicePhase = "off" | "starting" | "listening" | "error"
 
 /** Durable voice preferences shared with the plugin storage store. */
 export interface VoicePersisted {
-  text: boolean
-  commands: boolean
   lang: string
   device: string
   /** Recognition quality: "" (small, fast) or "medium" (accurate, slower). */
@@ -22,7 +19,6 @@ export interface VoicePersisted {
 }
 
 const [voicePhase, setVoicePhase] = createSignal<VoicePhase>("off")
-const [voiceModes, setVoiceModes] = createSignal<VoiceModes>({ text: false, commands: false })
 const [voiceLanguage, setVoiceLanguage] = createSignal("")
 const [voiceError, setVoiceError] = createSignal("")
 const [voiceLastPhrase, setVoiceLastPhrase] = createSignal("")
@@ -33,7 +29,6 @@ const [voiceModelPref, setVoiceModelPref] = createSignal("")
 const [voiceStatus, setVoiceStatus] = createSignal<{ readonly code: string; readonly percent?: number } | undefined>(
   undefined,
 )
-const [voicePtt, setVoicePtt] = createSignal<"off" | "recording" | "finalizing">("off")
 
 type VoiceSink = (event: EngineEvent) => void
 
@@ -47,12 +42,14 @@ let factory: VoiceEngineFactory = defaultVoiceEngineFactory
 let engine: VoiceEngineHandle | undefined
 let readyTimer: ReturnType<typeof setTimeout> | undefined
 let retryTimer: ReturnType<typeof setTimeout> | undefined
-let pttTimer: ReturnType<typeof setTimeout> | undefined
 let restarts = 0
+// Bumped on every full stop so events from a dying engine can never touch the new state.
+let generation = 0
 let testResolve: ((phrase: string | undefined) => void) | undefined
 let testTimer: ReturnType<typeof setTimeout> | undefined
+let testOwnsSession = false
 
-/** Receives engine events after routing decisions; registered by the TUI plugin. */
+/** Receives recognized phrases for insertion into the prompt; registered by the TUI plugin. */
 export function setVoiceSink(next: VoiceSink | undefined): void {
   sink = next
 }
@@ -72,67 +69,83 @@ export function setVoiceEngineFactory(next: VoiceEngineFactory | undefined): voi
   factory = next ?? defaultVoiceEngineFactory
 }
 
-/** Loads persisted modes and preferences without touching the microphone. */
+/** Loads persisted preferences without touching the microphone. */
 export function initVoiceState(prefs: VoicePersisted): void {
-  setVoiceModes({ text: prefs.text, commands: prefs.commands })
   setVoiceLangPref(prefs.lang)
   setVoiceDevicePref(prefs.device)
   setVoiceModelPref(prefs.model ?? "")
 }
 
 function save(): void {
-  persist?.({
-    text: voiceModes().text,
-    commands: voiceModes().commands,
-    lang: voiceLangPref(),
-    device: voiceDevicePref(),
-    model: voiceModelPref(),
-  })
+  persist?.({ lang: voiceLangPref(), device: voiceDevicePref(), model: voiceModelPref() })
 }
 
-export function startVoice(): void {
-  if (voicePhase() === "starting" || voicePhase() === "listening") return
+/**
+ * The record button: press once to open the microphone and start capturing, press again to
+ * cut the phrase being said and close it. The microphone is off by default and never listens
+ * between sessions — recording exists only while a press holds it open.
+ */
+export function toggleVoiceRecording(): void {
+  const phase = voicePhase()
+  if (phase === "listening" || phase === "starting") haltRecording()
+  else startRecording()
+}
+
+function startRecording(): void {
   if (!isVoiceSupported()) {
     setVoicePhase("error")
     setVoiceError("unsupported")
     return
   }
-  restarts = 0
+  setVoiceError("")
+  if (engine) {
+    // Warm engine: the model is loaded, open the microphone right away.
+    engine.resume()
+    setVoicePhase("listening")
+    return
+  }
   spawnVoice()
 }
 
+/** Ends the recording session: flushes the phrase being said, or cancels an engine still loading. */
+function haltRecording(): void {
+  const phase = voicePhase()
+  if (phase === "listening") {
+    setVoicePhase("off")
+    engine?.flush()
+  } else if (phase === "starting") {
+    stopVoice()
+  }
+}
+
+/** Stops the engine for good: the microphone is closed and the model is released. */
 export function stopVoice(): void {
+  generation += 1
   clearTimers()
   restarts = 0
-  finishTest(undefined)
+  // A full stop owns the session; a pending test resolves as "nothing heard" without
+  // trying to halt what is already ending.
+  if (testTimer) {
+    clearTimeout(testTimer)
+    testTimer = undefined
+  }
+  const pendingTest = testResolve
+  testResolve = undefined
+  testOwnsSession = false
   setVoicePhase("off")
   setVoiceLanguage("")
   setVoiceStatus(undefined)
   engine?.stop()
   engine = undefined
+  pendingTest?.(undefined)
 }
 
-/** Restarts a running engine so a language or device change takes effect. */
+/** Restarts the engine so a language, device or quality change takes effect. */
 export function restartVoice(): void {
-  if (voicePhase() !== "starting" && voicePhase() !== "listening") return
+  const phase = voicePhase()
+  if (phase !== "starting" && phase !== "listening" && !engine) return
   stopVoice()
-  startVoice()
-}
-
-/** Applies new modes, persists them and keeps the microphone in sync with them. */
-export function applyVoiceModes(next: VoiceModes): VoiceModes {
-  setVoiceModes(next)
-  save()
-  if (next.text || next.commands) startVoice()
-  else stopVoice()
-  return next
-}
-
-export function setVoiceMode(kind: keyof VoiceModes, value: boolean): VoiceModes {
-  const current = voiceModes()
-  const next: VoiceModes =
-    kind === "text" ? { text: value, commands: current.commands } : { text: current.text, commands: value }
-  return applyVoiceModes(next)
+  if (phase === "listening" || phase === "starting") startRecording()
 }
 
 /** Picks the recognition language culture ("" = auto) and restarts a running engine. */
@@ -160,48 +173,21 @@ export function applyVoiceModel(model: string): void {
 }
 
 /**
- * Push-to-talk: the first press starts listening, the second cuts the phrase being said and
- * decodes it, so a dictated task arrives whole instead of being clipped by endpointing.
- */
-export function toggleVoicePtt(): void {
-  if (voicePtt() === "recording") {
-    setVoicePtt("finalizing")
-    engine?.flush()
-    if (pttTimer) clearTimeout(pttTimer)
-    // No result (silence, rejection, engine trouble) must not leave the button stuck.
-    pttTimer = setTimeout(() => finishPtt(), 8000)
-    return
-  }
-  if (voicePtt() === "finalizing") return
-  setVoicePtt("recording")
-  if (voicePhase() === "off" || voicePhase() === "error") startVoice()
-}
-
-function finishPtt(): void {
-  if (voicePtt() === "off") return
-  if (pttTimer) {
-    clearTimeout(pttTimer)
-    pttTimer = undefined
-  }
-  setVoicePtt("off")
-  if (!voiceModes().text && !voiceModes().commands) stopVoice()
-}
-
-/**
- * Arms a one-shot microphone test: the next recognized phrase resolves the promise, a rejection
- * or the timeout resolves it with undefined, and the result never reaches the prompt. When no
- * mode is active the engine started for the test is stopped again afterwards.
+ * Arms a one-shot microphone test: the next recognized phrase resolves the promise, a
+ * rejection or the timeout resolves it with undefined, and the result never reaches the
+ * prompt. When the test had to open the microphone itself, it closes it again afterwards.
  */
 export function armVoiceTest(ms = TEST_TIMEOUT): Promise<string | undefined> {
-  finishTest(undefined)
+  settleTest(undefined)
   return new Promise((resolve) => {
     testResolve = resolve
-    testTimer = setTimeout(() => finishTest(undefined), ms)
-    if (voicePhase() === "off" || voicePhase() === "error") startVoice()
+    testOwnsSession = voicePhase() === "off" || voicePhase() === "error"
+    testTimer = setTimeout(() => settleTest(undefined), ms)
+    if (testOwnsSession) startRecording()
   })
 }
 
-function finishTest(phrase: string | undefined): void {
+function settleTest(phrase: string | undefined): void {
   if (!testResolve) return
   if (testTimer) {
     clearTimeout(testTimer)
@@ -209,7 +195,11 @@ function finishTest(phrase: string | undefined): void {
   }
   const resolve = testResolve
   testResolve = undefined
+  const owned = testOwnsSession
+  testOwnsSession = false
   resolve(phrase)
+  // The test borrowed the microphone: give it back by ending the session it started.
+  if (owned) haltRecording()
 }
 
 function spawnVoice(): void {
@@ -218,11 +208,22 @@ function spawnVoice(): void {
     readyTimer = undefined
   }
   setVoicePhase("starting")
-  engine = factory({ onEvent: handleEvent, onExit: handleExit }, { lang: voiceLangPref() || undefined, model: voiceModelPref() || undefined })
+  const mine = ++generation
+  engine = factory(
+    {
+      onEvent: (event) => {
+        if (mine === generation) handleEvent(event)
+      },
+      onExit: (code, stderr) => {
+        if (mine === generation) handleExit(code, stderr)
+      },
+    },
+    { lang: voiceLangPref() || undefined, model: voiceModelPref() || undefined },
+  )
   engine.start()
   readyTimer = setTimeout(() => {
     readyTimer = undefined
-    if (voicePhase() !== "starting") return
+    if (voicePhase() !== "starting" || mine !== generation) return
     setVoicePhase("error")
     setVoiceError("Speech engine did not start")
     engine?.stop()
@@ -245,7 +246,11 @@ function handleEvent(event: EngineEvent): void {
       setVoiceAvailable(event.available)
       setVoiceError("")
       setVoiceStatus(undefined)
-      setVoicePhase("listening")
+      // The model is warm now: open the microphone unless the press was cancelled meanwhile.
+      if (voicePhase() === "starting") {
+        engine?.resume()
+        setVoicePhase("listening")
+      }
       return
     case "error":
       setVoiceError(event.message)
@@ -254,28 +259,27 @@ function handleEvent(event: EngineEvent): void {
     case "result":
       setVoiceLastPhrase(event.text)
       if (testResolve) {
-        finishTest(event.text)
+        settleTest(event.text)
         return
       }
-      // Sink first: with modes off the phrase still lands as PTT dictation, then the
-      // recording session closes.
       sink?.(event)
-      if (voicePtt() === "finalizing") finishPtt()
       return
     case "rejected":
       if (testResolve) {
-        finishTest(undefined)
+        settleTest(undefined)
         return
       }
       sink?.(event)
-      if (voicePtt() === "finalizing") finishPtt()
       return
   }
 }
 
 function handleExit(code: number | null, stderr: string): void {
-  // A deliberate stop or an already reported failure owns the state; nothing to recover here.
-  if (voicePhase() === "off" || voicePhase() === "error") return
+  engine = undefined
+  const phase = voicePhase()
+  // A deliberate stop or an already reported failure owns the state; an idle engine that
+  // died simply goes away so the next press spawns a fresh one.
+  if (phase === "off" || phase === "error") return
   if (restarts < MAX_RESTARTS) {
     restarts += 1
     setVoicePhase("starting")
@@ -312,15 +316,9 @@ function clearTimers(): void {
 /** Restores every signal to its default; test-only. */
 export function resetVoiceState(): void {
   stopVoice()
-  if (pttTimer) {
-    clearTimeout(pttTimer)
-    pttTimer = undefined
-  }
-  setVoicePtt("off")
   sink = undefined
   persist = undefined
   factory = defaultVoiceEngineFactory
-  setVoiceModes({ text: false, commands: false })
   setVoiceLanguage("")
   setVoiceError("")
   setVoiceLastPhrase("")
@@ -333,7 +331,6 @@ export function resetVoiceState(): void {
 
 export {
   voicePhase,
-  voiceModes,
   voiceLanguage,
   voiceError,
   voiceLastPhrase,
@@ -342,5 +339,4 @@ export {
   voiceDevicePref,
   voiceModelPref,
   voiceStatus,
-  voicePtt,
 }
