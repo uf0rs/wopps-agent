@@ -1,8 +1,26 @@
 import { describe, expect, test } from "bun:test"
 import { action } from "./updater-action"
-import { decodePolicy } from "./updater"
+import { decodePolicy, parseLatestReleaseTag } from "./updater"
 
 describe("updater", () => {
+  test("reads the latest release tag from a GitHub atom feed", () => {
+    const feed = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<feed xmlns="http://www.w3.org/2005/Atom">',
+      "  <entry>",
+      "    <id>tag:github.com,2008:Repository/uf0rs/wopps-agent/v0.3.38</id>",
+      "    <title>WOPPS Agent0.3.38</title>",
+      "  </entry>",
+      "</feed>",
+    ].join("\n")
+    expect(parseLatestReleaseTag(feed)).toBe("0.3.38")
+    expect(parseLatestReleaseTag("<feed></feed>")).toBeUndefined()
+    expect(parseLatestReleaseTag("not xml at all")).toBeUndefined()
+    expect(
+      parseLatestReleaseTag('<id>tag:github.com,2008:Repository/uf0rs/wopps-agent/vNOT-SEMVER</id>'),
+    ).toBeUndefined()
+  })
+
   test("reads update policy from JSONC", () => {
     expect(decodePolicy('{ // preference\n "update": "notify",\n}')).toBe("notify")
     expect(decodePolicy('{ "update": "disable" }')).toBe("disable")

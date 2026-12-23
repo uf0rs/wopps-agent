@@ -125,6 +125,14 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@uf0rs/cli/Updater") {}
 
+/** First release tag from a GitHub atom feed; undefined when the feed carries nothing usable. */
+export function parseLatestReleaseTag(feed: string): string | undefined {
+  const match = feed.match(/<id>tag:github\.com,[^<]*?\/v([^<]+)<\/id>/)
+  const version = match?.[1]?.trim()
+  if (!version || !parseReleaseVersion(version)) return undefined
+  return version
+}
+
 export function decodePolicy(text: string): Policy | undefined {
   // The CLI only projects this host-level preference instead of initializing
   // the location-scoped server configuration graph.
@@ -375,7 +383,7 @@ const make = Effect.gen(function* () {
 
   // The standalone executable is published on GitHub Releases; there is no package
   // manager involved, so the repository itself is the update channel.
-  const githubRelease = Effect.fnUntraced(function* () {
+  const githubReleaseApi = Effect.fnUntraced(function* () {
     const response = yield* Effect.tryPromise({
       try: (signal) =>
         fetch(`https://api.github.com/repos/${RELEASE_REPOSITORY}/releases/latest`, {
@@ -422,6 +430,63 @@ const make = Effect.gen(function* () {
         }),
       )
     return version
+  })
+
+  // The API allows only60 unauthenticated requests per hour per IP, so shared networks (VPN,
+  // campuses, offices) burn the quota fast. The atom feed carries the same tags without a quota
+  // and lives on github.com, which is reachable wherever the API is.
+  const githubReleaseAtom = Effect.fnUntraced(function* () {
+    const response = yield* Effect.tryPromise({
+      try: (signal) =>
+        fetch(`https://github.com/${RELEASE_REPOSITORY}/releases.atom`, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+        }),
+      catch: (cause) =>
+        new UpgradeError(
+          {
+            title: "Could not check for WOPPS updates",
+            detail: errorDetail(cause),
+            retry: "Check your network, then run uf0rs upgrade again.",
+          },
+          { cause },
+        ),
+    })
+    if (!response.ok)
+      return yield* Effect.fail(
+        new UpgradeError({
+          title: "Could not check for WOPPS updates",
+          detail: `GitHub returned HTTP ${response.status} for the release feed.`,
+          retry: "Try again in a few minutes.",
+        }),
+      )
+    const text = yield* Effect.tryPromise({
+      try: () => response.text(),
+      catch: (cause) =>
+        new UpgradeError(
+          {
+            title: "Could not read the WOPPS update information",
+            detail: errorDetail(cause),
+            retry: "Try again in a few minutes.",
+          },
+          { cause },
+        ),
+    })
+    const version = parseLatestReleaseTag(text)
+    if (!version)
+      return yield* Effect.fail(
+        new UpgradeError({
+          title: "Could not read the WOPPS update information",
+          detail: "The release feed has no usable version tag.",
+          retry: "Try again in a few minutes.",
+        }),
+      )
+    return version
+  })
+
+  const githubRelease = Effect.fnUntraced(function* () {
+    const primary = yield* githubReleaseApi().pipe(Effect.option)
+    if (Option.isSome(primary)) return primary.value
+    return yield* githubReleaseAtom()
   })
 
   const latest = (selected?: Method) =>
