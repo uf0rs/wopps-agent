@@ -164,6 +164,9 @@ MIN_UTTERANCE_S = 0.15
 MAX_UTTERANCE_S = 20
 BEAM_SIZE = 2
 DEFAULT_MODEL = "small"
+# Noise often transcribes with a plausible-looking average; below this confidence a phrase
+# is treated as room sound rather than dictation.
+SPEECH_MIN_CONFIDENCE = 0.30
 
 
 def emit(payload):
@@ -263,6 +266,13 @@ def transcribe(model, audio, language, sticky=None):
     average = getattr(info, "avg_logprob", -1.0)
     confidence = max(0.2, min(0.95, math.exp(average)))
     return text, confidence, info
+
+
+def is_repetitive(text):
+    # A cough, a laugh or a bang transcribes as one character stamped over and over
+    # ("uuuu"); that is not dictation and must never reach the prompt.
+    letters = [c for c in text.lower() if c.isalnum()]
+    return len(letters) >= 3 and len(set(letters)) == 1
 
 
 def run_wav(model, size, language, path_name):
@@ -374,13 +384,15 @@ def run_microphone(model, size, language):
         if piece_audio is None or len(piece_audio) < int(SAMPLE_RATE * MIN_UTTERANCE_S):
             return
         text, confidence, info = transcribe(model, piece_audio, language, sticky)
-        # Auto mode locks onto the first confident detection so short phrases stop flip-flopping
-        # between languages mid-dictation, and later phrases skip the expensive detection pass.
-        if language is None and getattr(info, "language_probability", 0.0) >= 0.5:
-            sticky = info.language
-        if text:
+        if text and not is_repetitive(text) and confidence >= SPEECH_MIN_CONFIDENCE:
+            # Auto mode locks onto the first confident detection so short phrases stop flip-flopping
+            # between languages mid-dictation, and later phrases skip the expensive detection pass.
+            if language is None and getattr(info, "language_probability", 0.0) >= 0.5:
+                sticky = info.language
             emit({"type": "result", "text": text, "confidence": round(confidence, 3)})
         else:
+            # A cough, a laugh or room noise: drop it silently instead of typing filler
+            # into the prompt.
             emit({"type": "rejected", "text": ""})
         # Drop audio recorded while decoding so the next phrase starts fresh.
         while not blocks.empty():

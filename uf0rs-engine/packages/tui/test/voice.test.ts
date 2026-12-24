@@ -86,6 +86,11 @@ describe("voice engine protocol", () => {
     expect(whisperEngineScript).toContain("nonlocal sticky")
     expect(whisperEngineScript).toContain("language_probability")
     expect(whisperEngineScript).toContain("NOISE_FACTOR")
+    // A cough or room noise must not reach the prompt: repetitive filler ("uuuu") and
+    // low-confidence noise decode to a rejection instead of a result.
+    expect(whisperEngineScript).toContain("def is_repetitive")
+    expect(whisperEngineScript).toContain("not is_repetitive(text)")
+    expect(whisperEngineScript).toContain("SPEECH_MIN_CONFIDENCE = 0.30")
   })
 
   test("writes the Whisper engine script to a stable path", () => {
