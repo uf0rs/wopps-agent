@@ -132,18 +132,14 @@ test(
       expect(setup.captureCharFrame()).toContain("│ voice │")
       tick("idle checked")
 
-      // The menu holds settings only — the old always-on mode toggles are gone — and it
-      // points at the button.
+      // /voice is gone: the slash palette no longer offers the settings dialog, and the
+      // typed text is cleared so later insert checks see a clean prompt.
       setup.mockInput.typeText("/voice")
       await setup.waitForFrame((frame) => frame.includes("/voice"))
-      setup.mockInput.pressEnter()
-      await setup.waitForFrame((frame) => frame.includes("Recognition language"))
-      expect(setup.captureCharFrame()).toContain("Press the microphone button to record")
-      expect(setup.captureCharFrame()).not.toContain("Voice text input")
-      setup.mockInput.pressEscape()
-      await setup.waitForFrame((frame) => !frame.includes("Recognition language"))
-      await setup.waitFor(() => setup.renderer.currentFocusedRenderable instanceof TextareaRenderable)
-      tick("menu checked")
+      expect(setup.captureCharFrame()).not.toContain("Voice input")
+      for (let index = 0; index < 6; index += 1) setup.mockInput.pressBackspace()
+      await setup.waitForFrame((frame) => !frame.includes("/voice"))
+      tick("voice slash absent")
 
       // First press starts the engine (loading state); a second press cancels it.
       setup.mockInput.pressKey("F7")

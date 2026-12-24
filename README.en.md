@@ -93,13 +93,13 @@ uf0rs doctor              Diagnose the installation, PATH, and settings
 uf0rs update              Update WOPPS
 uf0rs uninstall           Uninstall WOPPS
 In the TUI: /language     Choose the interface language
-In the TUI: /voice        Voice input: microphone button (Windows)
+In the TUI: /rec          Record voice with the button (Windows)
 In the TUI: /montage      Video mode: brief → scenes → voice → MP4
 ```
 
 Type `/` in the TUI to open the slash-command palette. `/auto_mod` toggles permission prompts for the current run; `/auto_mod on` and `/auto_mod off` set the mode explicitly. `/auto_mode` remains an alias. Automatic approval skips permission prompts for model actions, so enable it only when you trust the requests and selected model.
 
-Voice input is manual only: the **microphone button in the prompt footer** — press, speak (pauses are fine, recording never breaks), press again — the phrase is cut whole and inserted into the prompt. The message is **never sent automatically** — you send it yourself with Enter or the send button. The microphone is completely off until the button is pressed: between recordings the process does not listen to audio. The palette offers the same actions: `Ctrl+P` → "Record voice" or `/rec`. The `/voice` menu holds the settings: **recognition language** (auto-detection or explicit), **microphone** (system list, switching applies immediately), **quality** (small/medium), a microphone test and a full engine stop; settings persist between launches. Recognition runs on the offline **Whisper** model (faster-whisper, CPU): one multilingual model covers Russian, English, French and a hundred more languages — no Windows language packs required. The model downloads once into the WOPPS cache (progress is shown in the menu) and loads on the first button press; finished phrases are inserted as they are recognized and the tail of the current phrase is cut by the second press.
+Voice input is manual only: the **microphone button in the prompt footer** — press, speak (pauses are fine, recording never breaks), press again — the phrase is cut whole and inserted into the prompt. The message is **never sent automatically** — you send it yourself with Enter or the send button. The microphone is completely off until the button is pressed: between recordings the process does not listen to audio. The palette offers the same action: `Ctrl+P` → "Record voice" or `/rec`. The language is auto-detected and the system default microphone is used. Recognition runs on the offline **Whisper** model (faster-whisper, CPU): one multilingual model covers Russian, English, French and a hundred more languages — no Windows language packs required. The model downloads once into the WOPPS cache and loads on the first button press; finished phrases are inserted as they are recognized and the tail of the current phrase is cut by the second press.
 
 ## Video: `/montage`
 

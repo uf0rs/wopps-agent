@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import {
-  audioDevicesScript,
-  commonSpeechLanguages,
   ensureWhisperEngineScript,
   parseEngineLine,
   whisperEngineScript,
@@ -95,24 +93,5 @@ describe("voice engine protocol", () => {
     expect(file).toBe(whisperEngineScriptPath())
     expect(fs.readFileSync(file, "utf8")).toBe(whisperEngineScript)
     expect(ensureWhisperEngineScript()).toBe(file)
-  })
-
-  test("ships an ASCII-only microphone helper with enumeration and default switching", () => {
-    expect([...audioDevicesScript].every((character) => character.charCodeAt(0) < 128)).toBe(true)
-    expect(audioDevicesScript).toContain("IMMDeviceEnumerator")
-    expect(audioDevicesScript).toContain("EnumAudioEndpoints")
-    expect(audioDevicesScript).toContain("SetDefaultEndpoint")
-    expect(audioDevicesScript).toContain("PolicyConfigClient")
-    expect(audioDevicesScript).toContain("FriendlyNameKey")
-  })
-
-  test("the language menu covers the requested languages and stays inside Whisper's set", () => {
-    expect(commonSpeechLanguages).toContain("ru-RU")
-    expect(commonSpeechLanguages).toContain("en-US")
-    expect(commonSpeechLanguages).toContain("fr-FR")
-    expect(commonSpeechLanguages).toContain("kk-KZ")
-    for (const language of commonSpeechLanguages) {
-      expect(language).toMatch(/^[a-z]{2,3}-[A-Z]{2}$/)
-    }
   })
 })

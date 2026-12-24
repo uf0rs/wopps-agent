@@ -288,7 +288,6 @@ export const Definitions = {
   "terminal.suspend": keybind("ctrl+z", "Suspend terminal"),
   "terminal.title.toggle": keybind("none", "Toggle terminal title"),
   "plugins.list": keybind("none", "Open plugin manager dialog"),
-  "voice.menu": keybind("none", "Open the voice input menu"),
   "voice.record": keybind("none", "Push-to-talk: press once to record, again to insert"),
 
   "which-key.toggle": keybind("ctrl+alt+k", "Toggle which-key panel"),

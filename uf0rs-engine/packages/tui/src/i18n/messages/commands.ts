@@ -58,9 +58,6 @@ export const commands: { ru: Record<string, string>; fr: Record<string, string> 
     "Enable diff wrapping": "Включить перенос строк диффа",
     "Disable paste summary": "Отключить сводку вставки",
     "Enable paste summary": "Включить сводку вставки",
-    "Voice input": "Голосовой ввод",
-    "Push-to-talk dictation: press the microphone button, speak, press again":
-      "Диктовка по нажатию: нажмите кнопку микрофона, говорите, нажмите ещё раз",
     System: "Система",
     Session: "Сессия",
     Agent: "Агент",
@@ -167,9 +164,6 @@ export const commands: { ru: Record<string, string>; fr: Record<string, string> 
     "Enable diff wrapping": "Activer le retour à la ligne des diffs",
     "Disable paste summary": "Désactiver le résumé de collage",
     "Enable paste summary": "Activer le résumé de collage",
-    "Voice input": "Saisie vocale",
-    "Push-to-talk dictation: press the microphone button, speak, press again":
-      "Dictée au appui : appuyez sur le bouton du micro, parlez, appuyez encore",
     System: "Système",
     Session: "Session",
     Agent: "Agent",
