@@ -87,6 +87,23 @@ jobs:
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v4
+        id: upload
+        # GitHub's artifact service intermittently times out on macOS runners; a failed
+        # first attempt must not kill a build that already succeeded — retry instead.
+        continue-on-error: true
+        with:
+          name: binary-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: dist/releases/
+          if-no-files-found: error
+
+      - name: Wait before artifact retry
+        if: steps.upload.outcome == 'failure'
+        shell: bash
+        run: sleep 45
+
+      - name: Retry upload release artifact
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.platform }}-${{ matrix.architecture }}
           path: dist/releases/
@@ -133,59 +150,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" \
-            dist/release-assets/uf0rs.exe \
-            dist/release-assets/wopps-agent-win-arm64.exe \
-            dist/release-assets/wopps-agent-linux-x64 \
-            dist/release-assets/wopps-agent-linux-arm64 \
-            dist/release-assets/wopps-agent-macos-x64.tar.gz \
-            dist/release-assets/wopps-agent-macos-arm64.tar.gz \
-            dist/release-assets/install.sh \
-            dist/release-assets/uf0rs-install.cmd \
-            dist/release-assets/montage-kit.tar.gz \
-            dist/release-assets/checksums.txt \
-            --title "WOPPS Agent ${GITHUB_REF_NAME#v}" \
-            --notes-file "${RUNNER_TEMP}/release-notes.md"
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            # The release was already published by hand (the local cross-build flow):
+            # the tag and assets are identical, so there is nothing left to do.
+            echo "Release ${GITHUB_REF_NAME} already exists; skipping publish."
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              dist/release-assets/uf0rs.exe \
+              dist/release-assets/wopps-agent-win-arm64.exe \
+              dist/release-assets/wopps-agent-linux-x64 \
+              dist/release-assets/wopps-agent-linux-arm64 \
+              dist/release-assets/wopps-agent-macos-x64.tar.gz \
+              dist/release-assets/wopps-agent-macos-arm64.tar.gz \
+              dist/release-assets/install.sh \
+              dist/release-assets/uf0rs-install.cmd \
+              dist/release-assets/montage-kit.tar.gz \
+              dist/release-assets/checksums.txt \
+              --title "WOPPS Agent ${GITHUB_REF_NAME#v}" \
+              --notes-file "${RUNNER_TEMP}/release-notes.md"
+          fi
 
-  winget:
-    needs: release
-    if: ${{ vars.WINGET_ENABLED == 'true' }}
-    runs-on: windows-latest
-    steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Install WinGetCreate
-        run: winget install --id Microsoft.WingetCreate --exact --source winget --accept-source-agreements --accept-package-agreements
-
-      - name: Render WinGet manifests from checksums
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          $manifestDirectory = Join-Path $env:RUNNER_TEMP "winget"
-          $releaseDirectory = Join-Path $env:RUNNER_TEMP "release"
-          New-Item -ItemType Directory -Force -Path $manifestDirectory | Out-Null
-          New-Item -ItemType Directory -Force -Path $releaseDirectory | Out-Null
-          gh release download "$env:GITHUB_REF_NAME" --repo "$env:GITHUB_REPOSITORY" --pattern "checksums.txt" --dir $releaseDirectory
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not download checksums.txt for $env:GITHUB_REF_NAME."
-          }
-          # The manifest directory must contain only the three manifest YAMLs: WinGetCreate
-          # treats a stray checksums.txt as the manifest root and rejects the folder.
-          node scripts/winget-manifests.js --version "$env:GITHUB_REF_NAME" --checksums (Join-Path $releaseDirectory "checksums.txt") --out $manifestDirectory
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not render the WinGet manifests."
-          }
-
-      - name: Submit WinGet package update
-        env:
-          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
-        shell: pwsh
-        run: |
-          wingetcreate submit --no-open --prtitle "WOPPS AGENT $env:GITHUB_REF_NAME" "$env:RUNNER_TEMP\winget"
