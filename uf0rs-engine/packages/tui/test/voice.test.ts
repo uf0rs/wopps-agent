@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import {
+  diagnoseVoiceSetup,
   ensureWhisperEngineScript,
   parseEngineLine,
+  parseMissingModules,
   whisperEngineScript,
   whisperEngineScriptPath,
 } from "../src/voice/engine"
@@ -98,5 +100,22 @@ describe("voice engine protocol", () => {
     expect(file).toBe(whisperEngineScriptPath())
     expect(fs.readFileSync(file, "utf8")).toBe(whisperEngineScript)
     expect(ensureWhisperEngineScript()).toBe(file)
+  })
+
+  test("the setup probe reports only known missing modules", () => {
+    expect(parseMissingModules("")).toEqual([])
+    expect(parseMissingModules("\n ")).toEqual([])
+    expect(parseMissingModules("faster_whisper sounddevice")).toEqual(["faster_whisper", "sounddevice"])
+    expect(parseMissingModules("faster_whisper  numpy")).toEqual(["faster_whisper", "numpy"])
+    expect(parseMissingModules("bogus_module other")).toEqual([])
+  })
+
+  test("the setup diagnosis always reports a coherent toolchain status", async () => {
+    const status = await diagnoseVoiceSetup()
+    expect(typeof status.python).toBe("boolean")
+    if (!status.python) expect(status.missing).toEqual([])
+    for (const name of status.missing) {
+      expect(["faster_whisper", "sounddevice", "numpy"]).toContain(name)
+    }
   })
 })

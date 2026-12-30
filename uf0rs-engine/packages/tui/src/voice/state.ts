@@ -19,6 +19,9 @@ type VoiceSink = (event: EngineEvent) => void
 
 const READY_TIMEOUT = 300_000 // covers the one-time model download on a fresh machine
 const MAX_RESTARTS = 3
+// Missing Python or libraries never fix themselves: fail at once and let the setup
+// dialog offer the fix instead of burning retry attempts on an impossible start.
+const TOOLCHAIN_ERROR = /Python is required|No module named/
 
 let sink: VoiceSink | undefined
 let factory: VoiceEngineFactory = defaultVoiceEngineFactory
@@ -158,6 +161,11 @@ function handleExit(code: number | null, stderr: string): void {
   // A deliberate stop or an already reported failure owns the state; an idle engine that
   // died simply goes away so the next press spawns a fresh one.
   if (phase === "off" || phase === "error") return
+  if (TOOLCHAIN_ERROR.test(stderr)) {
+    setVoicePhase("error")
+    setVoiceError(describeExit(code, stderr))
+    return
+  }
   if (restarts < MAX_RESTARTS) {
     restarts += 1
     setVoicePhase("starting")

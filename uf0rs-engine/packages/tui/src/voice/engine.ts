@@ -46,6 +46,128 @@ export function isVoiceSupported(): boolean {
   return process.platform === "win32"
 }
 
+/** Python modules voice input cannot run without; also the pip packages that provide them. */
+const VOICE_PYTHON_MODULES = ["faster_whisper", "sounddevice", "numpy"]
+
+export interface VoiceSetupStatus {
+  /** Python answers on PATH under the exact name the engine spawns. */
+  readonly python: boolean
+  /** Pip packages that are missing while Python itself is fine. */
+  readonly missing: readonly string[]
+}
+
+function runCapture(
+  command: string,
+  args: readonly string[],
+  timeoutMs = 20_000,
+): Promise<{ code: number | null; output: string }> {
+  return new Promise((resolve) => {
+    let child: ChildProcess
+    try {
+      child = spawn(command, [...args], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] })
+    } catch {
+      resolve({ code: null, output: "" })
+      return
+    }
+    let output = ""
+    let settled = false
+    const finish = (code: number | null) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ code, output })
+    }
+    const timer = setTimeout(() => {
+      try {
+        child.kill()
+      } catch {
+        // Already gone.
+      }
+      finish(null)
+    }, timeoutMs)
+    child.stdout?.on("data", (chunk: Buffer | string) => (output += chunk.toString()))
+    child.stderr?.on("data", (chunk: Buffer | string) => (output += chunk.toString()))
+    child.once("error", () => finish(null))
+    child.once("exit", (code) => finish(code))
+  })
+}
+
+/** Splits the probe's one-line output ("faster_whisper sounddevice") into known pip names. */
+export function parseMissingModules(output: string): readonly string[] {
+  return output
+    .trim()
+    .split(/\s+/)
+    .filter((name) => VOICE_PYTHON_MODULES.includes(name))
+}
+
+let diagnosisOverride: (() => Promise<VoiceSetupStatus>) | undefined
+
+/** Replaces the toolchain probe; used by tests to force a setup dialog. */
+export function setVoiceDiagnosis(next: (() => Promise<VoiceSetupStatus>) | undefined): void {
+  diagnosisOverride = next
+}
+
+/**
+ * Reports what voice input needs right now. The TUI runs this after a failed start so the
+ * user gets the exact fix — install Python, or install the missing libraries — instead of
+ * a raw engine error.
+ */
+export async function diagnoseVoiceSetup(): Promise<VoiceSetupStatus> {
+  if (diagnosisOverride) return diagnosisOverride()
+  const python = await runCapture("python", ["--version"])
+  if (python.code !== 0) return { python: false, missing: [] }
+  const script = `import importlib.util as u; print(' '.join(m for m in ${JSON.stringify(VOICE_PYTHON_MODULES)} if u.find_spec(m) is None))`
+  const probe = await runCapture("python", ["-c", script])
+  if (probe.code !== 0) return { python: true, missing: [...VOICE_PYTHON_MODULES] }
+  return { python: true, missing: parseMissingModules(probe.output) }
+}
+
+/** Installs the recognition libraries into the very Python the engine spawns. */
+export function installVoiceLibs(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let child: ChildProcess
+    try {
+      child = spawn("python", ["-m", "pip", "install", "--disable-pip-version-check", ...VOICE_PYTHON_MODULES], {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      })
+    } catch (cause) {
+      reject(cause)
+      return
+    }
+    let output = ""
+    let settled = false
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (error) reject(error)
+      else resolve()
+    }
+    // First install pulls the recognition stack (~300 MB of wheels); ten minutes is generous.
+    const timer = setTimeout(() => {
+      try {
+        child.kill()
+      } catch {
+        // Already gone.
+      }
+      finish(new Error("pip install timed out"))
+    }, 10 * 60_000)
+    child.stdout?.on("data", (chunk: Buffer | string) => (output = (output + chunk.toString()).slice(-4000)))
+    child.stderr?.on("data", (chunk: Buffer | string) => (output = (output + chunk.toString()).slice(-4000)))
+    child.once("error", (cause) => finish(cause))
+    child.once("exit", (code) => {
+      if (code === 0) return finish()
+      const detail = output
+        .split("\n")
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .pop()
+      finish(new Error(detail || `pip exited with code ${code ?? "unknown"}`))
+    })
+  })
+}
+
 export function parseRecognizers(value: unknown): readonly Recognizer[] {
   if (!Array.isArray(value)) return []
   const items: Recognizer[] = []

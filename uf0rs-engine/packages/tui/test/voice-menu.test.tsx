@@ -1,6 +1,6 @@
 ﻿import { TextareaRenderable } from "@opentui/core"
 import { expect, test } from "bun:test"
-import type { EngineEvent, VoiceEngineFactory, VoiceEngineHandlers } from "../src/voice/engine"
+import { setVoiceDiagnosis, type EngineEvent, type VoiceEngineFactory, type VoiceEngineHandlers } from "../src/voice/engine"
 import { resetVoiceState, setVoiceEngineFactory, voicePhase } from "../src/voice/state"
 import { createAppFixture } from "./fixture/app"
 import { tmpdir } from "./fixture/fixture"
@@ -36,6 +36,7 @@ function fakeEngine() {
     factory,
     emit: (event: EngineEvent) => handlers?.onEvent(event),
     ready: () => handlers?.onEvent({ type: "ready", language: "ru-RU", display: "Fixture", available: [] }),
+    exit: (code: number | null, stderr: string) => handlers?.onExit(code, stderr),
     starts: () => starts,
     stops: () => stops,
     resumes: () => resumes,
@@ -201,4 +202,74 @@ test(
   // The suite shares one process: give the fixture slack under load while still catching
   // a real hang well before it stalls the run.
   90_000,
+)
+
+// A fresh machine without Python (or its libraries) must get a setup dialog with the exact
+// fix — not a raw engine error: the failed start is diagnosed and the offer appears.
+test(
+  "a missing toolchain opens the voice setup dialog instead of a raw error",
+  async () => {
+    resetVoiceState()
+    const engine = fakeEngine()
+    setVoiceEngineFactory(engine.factory)
+    setVoiceDiagnosis(async () => ({ python: false, missing: [] }))
+    try {
+      await using state = await tmpdir()
+      const location = { directory, project: { id: "project", directory, canonical: directory } }
+      const session = {
+        id: `ses_${crypto.randomUUID()}`,
+        projectID: "project",
+        title: "Voice setup fixture",
+        agent: "build",
+        model: { providerID: "demo", id: "first" },
+        location: { directory },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+        time: { created: 0, updated: 0 },
+      }
+      await using setup = await createAppFixture({
+        state: state.path,
+        config: { animations: false, keybinds: { "voice.record": "f7" } },
+        args: { sessionID: session.id },
+        fetch: async (url) => {
+          if (url.pathname === "/api/location") return json(location)
+          if (url.pathname === "/api/agent")
+            return json({ location, data: [{ id: "build", mode: "primary", hidden: false, permissions: [] }] })
+          if (url.pathname === "/api/provider") return json({ location, data: [{ id: "demo", name: "Demo" }] })
+          if (url.pathname === "/api/model")
+            return json({
+              location,
+              data: [
+                { id: "first", providerID: "demo", name: "first model", variants: [], cost: [], time: { released: 0 } },
+              ],
+            })
+          if (url.pathname === "/api/command") return json({ location, data: [] })
+          if (url.pathname === `/api/session/${session.id}`) return json({ data: session })
+          if (/^\/api\/session\/[^/]+\/(message|inbox|permission)$/.test(url.pathname))
+            return json({ data: [], cursor: {} })
+          return undefined
+        },
+      })
+      await setup.ready
+      await setup.waitForFrame((frame) => frame.includes("Build · first model Demo"))
+      await setup.waitFor(() => setup.renderer.currentFocusedRenderable instanceof TextareaRenderable)
+
+      // Press record: the engine dies the way a machine without Python dies, and the
+      // diagnosis (mocked) offers the download instead of a raw error toast.
+      setup.mockInput.pressKey("F7")
+      await setup.waitFor(() => voicePhase() === "starting")
+      engine.exit(null, "Python is required for voice input. Install Python 3.10 or newer and keep it on PATH.")
+      await setup.waitForFrame((frame) => frame.includes("Voice input needs Python"))
+      expect(setup.captureCharFrame()).toContain("Download Python")
+
+      // Esc dismisses the offer; the button stays in its error state for the next press.
+      setup.mockInput.pressEscape()
+      await setup.waitForFrame((frame) => !frame.includes("Voice input needs Python"))
+      expect(voicePhase()).toBe("error")
+    } finally {
+      resetVoiceState()
+      setVoiceDiagnosis(undefined)
+    }
+  },
+  60_000,
 )
