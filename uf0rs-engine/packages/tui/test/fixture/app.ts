@@ -15,6 +15,8 @@ export async function createAppFixture(
     config?: Config.Info
     args?: TuiInput["args"]
     fetch?: FetchHandler
+    /** Receives the updater's subscribe callback so tests can emit update notices. */
+    onUpdateNotice?: (notify: (notice: { type: "available" | "installed"; version: string }) => void) => void
     // A renderer whose owner already set up its terminal, such as the simulation renderer.
     setup?: TestRendererSetup
   } = {},
@@ -54,7 +56,10 @@ export async function createAppFixture(
       // The update dialog must open in tests without touching the network.
       updater: {
         remote: false,
-        subscribe: () => () => {},
+        subscribe: (notify) => {
+          input.onUpdateNotice?.(notify)
+          return () => {}
+        },
         check: async () => ({ type: "available" as const, version: "9.9.9" }),
         apply: async () => {},
       },

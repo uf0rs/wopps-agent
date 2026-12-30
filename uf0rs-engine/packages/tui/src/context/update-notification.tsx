@@ -54,6 +54,15 @@ export const { use: useUpdateNotification, provider: UpdateNotificationProvider 
         if (notice.source === "server" && current?.source === "client") return current
         return notice
       })
+      if (notice.type !== "available") return
+      // A new version deserves a dialog, not just the home banner: open it once per
+      // version, and only while no other dialog owns the screen.
+      queueMicrotask(() => {
+        const current = notification()
+        if (current?.type !== "available" || current.version !== notice.version) return
+        if (dialog.stack.length > 0) return
+        open("notification")
+      })
     }
 
     const dismiss = () => {
